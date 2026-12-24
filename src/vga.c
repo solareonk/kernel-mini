@@ -1,5 +1,6 @@
 #include "vga.h"
 
+#include "interrupts.h"
 #include "io.h"
 
 /* The screen has 25 rows. The last one is for show_status. */
@@ -68,7 +69,7 @@ static void scroll_up(void)
 static void new_line(void)
 {
     cursor_col = 0;
-    if (cursor_row == VGA_HEIGHT - 1)
+    if (cursor_row >= VGA_HEIGHT - 1)
         scroll_up();
     else
         cursor_row++;
@@ -87,6 +88,9 @@ static void back_space(void)
 
 void put_char(char c)
 {
+    /* Another task that prints in the middle of this would mix up the cursor. */
+    uint32_t flags = disable_interrupts();
+
     if (c == '\n') {
         new_line();
     } else if (c == '\b') {
@@ -97,6 +101,7 @@ void put_char(char c)
             new_line();
     }
     move_cursor();
+    restore_interrupts(flags);
 }
 
 void print(const char *s)
