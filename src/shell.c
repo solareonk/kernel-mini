@@ -3,10 +3,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "heap.h"
 #include "keyboard.h"
 #include "pages.h"
 #include "power.h"
+#include "programs.h"
 #include "string.h"
+#include "tasks.h"
 #include "timer.h"
 #include "vga.h"
 
@@ -24,6 +27,9 @@ static void clear(const char *arguments);
 static void echo(const char *arguments);
 static void mem(const char *arguments);
 static void uptime(const char *arguments);
+static void tasks(const char *arguments);
+static void start(const char *arguments);
+static void stop(const char *arguments);
 static void reboot(const char *arguments);
 static void shutdown(const char *arguments);
 
@@ -34,20 +40,14 @@ static const struct command commands[] = {
     { "echo",     "Print the text after it",                   echo },
     { "mem",      "Show how much RAM is in use",               mem },
     { "uptime",   "Show how long the kernel has been running", uptime },
+    { "tasks",    "List what is running",                      tasks },
+    { "start",    "Start a program in the background",         start },
+    { "stop",     "Stop a program",                            stop },
     { "reboot",   "Restart the computer",                      reboot },
     { "shutdown", "Turn the computer off",                     shutdown },
 };
 
 #define COMMAND_COUNT (sizeof(commands) / sizeof(commands[0]))
-
-/* Pads with spaces so that whatever comes next lines up. */
-static void print_padded(const char *s, int width)
-{
-    for (; *s; s++, width--)
-        put_char(*s);
-    for (; width > 0; width--)
-        put_char(' ');
-}
 
 static void help(const char *arguments)
 {
@@ -92,6 +92,9 @@ static void mem(const char *arguments)
     print_pages("Total: ", total);
     print_pages("Used: ", total - free);
     print_pages("Free: ", free);
+    print("Heap: ");
+    print_dec(heap_used());
+    print(" bytes in use\n");
 }
 
 static void uptime(const char *arguments)
@@ -107,6 +110,43 @@ static void uptime(const char *arguments)
     print("m ");
     print_dec(seconds % 60);
     print("s.\n");
+}
+
+static void tasks(const char *arguments)
+{
+    (void)arguments;
+
+    print("Name      State     CPU time\n");
+    for (int slot = 0; slot < MAX_TASKS; slot++) {
+        struct task_info info;
+
+        if (!task_get_info(slot, &info))
+            continue;
+
+        print_padded(info.name, 10);
+        print_padded(info.state, 10);
+        print_dec(info.cpu_ticks / TICKS_PER_SECOND);
+        print(".");
+        print_dec(info.cpu_ticks % TICKS_PER_SECOND / 10);
+        print_dec(info.cpu_ticks % 10);
+        print("s\n");
+    }
+}
+
+static void start(const char *arguments)
+{
+    if (*arguments)
+        program_start(arguments);
+    else
+        programs_list();
+}
+
+static void stop(const char *arguments)
+{
+    if (*arguments)
+        program_stop(arguments);
+    else
+        programs_list();
 }
 
 static void reboot(const char *arguments)

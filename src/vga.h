@@ -1,7 +1,10 @@
 #ifndef VGA_H
 #define VGA_H
 
+#include <stddef.h>
 #include <stdint.h>
+
+#define VGA_WIDTH 80
 
 enum vga_color {
     VGA_BLACK       = 0,
@@ -17,5 +20,16 @@ void put_char(char c);
 void print(const char *s);
 void print_dec(uint32_t value);
 void print_hex(uint32_t value);
+
+/* Adds spaces so that whatever comes next lines up. */
+void print_padded(const char *s, size_t width);
+
+/*
+ * The bottom line stays put when the rest scrolls or gets cleared. Everything
+ * above shares one cursor and is for the shell, so tasks that run in the
+ * background should stick to this.
+ */
+void show_status(size_t column, size_t width, const char *text);
+void clear_status(size_t column, size_t width);
 
 #endif

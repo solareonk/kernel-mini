@@ -1,11 +1,10 @@
 #include "vga.h"
 
-#include <stddef.h>
-
 #include "io.h"
 
-#define VGA_WIDTH  80
-#define VGA_HEIGHT 25
+/* The screen has 25 rows. The last one is for show_status. */
+#define VGA_HEIGHT 24
+#define STATUS_ROW VGA_HEIGHT
 
 /* The blinking cursor is moved through these two ports. */
 #define CRTC_INDEX       0x3D4
@@ -118,4 +117,34 @@ void print_hex(uint32_t value)
     print("0x");
     for (int shift = 28; shift >= 0; shift -= 4)
         put_char("0123456789ABCDEF"[(value >> shift) & 0xF]);
+}
+
+void print_padded(const char *s, size_t width)
+{
+    size_t length = 0;
+
+    for (; s[length]; length++)
+        put_char(s[length]);
+    for (; length < width; length++)
+        put_char(' ');
+}
+
+static void fill_status(size_t column, size_t width, const char *text,
+                        uint16_t color)
+{
+    for (size_t col = column; col < column + width && col < VGA_WIDTH; col++) {
+        char c = *text ? *text++ : ' ';
+
+        vga[STATUS_ROW * VGA_WIDTH + col] = (uint16_t)((uint8_t)c | color << 8);
+    }
+}
+
+void show_status(size_t column, size_t width, const char *text)
+{
+    fill_status(column, width, text, VGA_BLACK | VGA_LIGHT_GREY << 4);
+}
+
+void clear_status(size_t column, size_t width)
+{
+    fill_status(column, width, "", VGA_LIGHT_GREY | VGA_BLACK << 4);
 }

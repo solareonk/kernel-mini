@@ -54,6 +54,7 @@ void kernel_main(uint32_t magic, const struct multiboot_info *multiboot_info)
 {
     set_color(VGA_LIGHT_GREY, VGA_BLACK);
     clear_screen();
+    clear_status(0, VGA_WIDTH);
 
     if (magic != MULTIBOOT_BOOTLOADER_MAGIC) {
         set_color(VGA_LIGHT_RED, VGA_BLACK);

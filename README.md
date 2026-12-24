@@ -1,12 +1,11 @@
 # kernel-mini
 
 A small 32-bit x86 kernel, written in C with a bit of assembly. It boots through
-Multiboot, catches CPU exceptions such as a divide by zero, keeps track of free
-RAM, and gives you a small shell to type commands into.
+Multiboot, manages its own memory, runs several tasks at once, and gives you a
+small shell to type commands into.
 
 I'm building it to learn how an operating system works from the very first
-instruction. There isn't much here yet, which also makes it easy to read in one
-sitting.
+instruction. It's still small enough to read in an afternoon.
 
 ## Running it
 
@@ -32,8 +31,15 @@ This opens a QEMU window. Click it and type a command:
 | `echo` | Prints the text you put after it |
 | `mem` | Shows how much RAM is in use |
 | `uptime` | Shows how long the kernel has been running |
+| `tasks` | Lists what is running, and how much CPU time it used |
+| `start` | Starts a program in the background |
+| `stop` | Stops a program |
 | `reboot` | Restarts the computer |
 | `shutdown` | Turns the computer off |
+
+There are two programs to start. `clock` shows the uptime on the bottom line of
+the screen. `primes` looks for prime numbers and never takes a break, which is a
+good way to see that the shell still gets its turn. `stop primes` ends it.
 
 If QEMU captures your mouse, Ctrl+Option+G gives it back. `shutdown` also closes
 the window. It only works in QEMU for now, so on a real PC the kernel stops and
@@ -61,21 +67,35 @@ and linker are installed along with it.
    out which 4 KB pages are free, and tries one out.
 7. It turns on paging. Only the screen, the kernel, and free RAM stay reachable,
    and the kernel's code becomes read-only.
-8. It sets up the PIC, the chip that passes hardware interrupts to the CPU, and
+8. It tries out the heap, which hands out memory in any size. The heap asks for
+   more pages when it runs out and gives them back when it can.
+9. It sets up the PIC, the chip that passes hardware interrupts to the CPU, and
    switches on the timer and the keyboard.
-9. The shell takes over. The CPU sleeps until there is something to do, the
-   keyboard driver turns each key into a character, and Enter runs the command.
+10. It starts the shell as a task of its own. What's left of `kernel_main` becomes
+    the idle task, which puts the CPU to sleep when nobody else needs it.
 
-Any other exception prints its name, where it happened, and the error code, then
-halts. A page fault also says what the kernel was trying to do. To see one, put
+From then on the timer interrupts whatever is running 100 times per second, and
+the next task that has something to do gets its turn. A task that waits for a key
+or sleeps is skipped until it's ready again.
+
+## When something goes wrong
+
+Any exception other than the breakpoint prints its name, where it happened, and
+the error code, then halts. A page fault also says what the kernel was trying to do. To see one, put
 `*(volatile int *)NULL = 1;` somewhere after `paging_init()` in `kernel_main`:
 
 ```text
 CPU exception 14: Page fault
-EIP 0x00100582, error code 0x00000002
+EIP 0x00100CB7, error code 0x00000002
 Tried to write to 0x00000000, which isn't mapped. Probably a null pointer.
 The kernel can't continue. Halting the CPU.
 ```
+
+Every stack has unmapped memory below it, so a function that calls itself forever
+gets caught too, instead of quietly overwriting something else.
+
+All tasks run inside the kernel for now. That means a crash in one of them stops
+everything.
 
 ## Files
 
@@ -84,14 +104,19 @@ The kernel can't continue. Halting the CPU.
 | `src/boot.S` | Multiboot header, stack setup, and the jump into C |
 | `src/kernel.c` | `kernel_main`, where the C code starts |
 | `src/shell.c` | The prompt and its commands |
+| `src/programs.c` | The programs you can start from the shell |
+| `src/tasks.c` | Creates tasks and decides whose turn it is |
+| `src/switch.S` | Switches from one task's stack to another's |
 | `src/vga.c` | Printing to the screen and moving the cursor |
 | `src/gdt.c` | The memory segments, and switching over to them |
 | `src/idt.c` | The table that maps each interrupt to its handler |
 | `src/interrupt_entry.S` | Saves the registers, calls the C handler, restores them |
 | `src/interrupts.c` | Sends each interrupt to the code that deals with it |
 | `src/exceptions.c` | Reports CPU exceptions |
+| `src/double_fault.c` | Reports a full stack, using a spare one |
 | `src/pages.c` | Hands out RAM in 4 KB pages and takes it back |
 | `src/paging.c` | Decides which memory can be reached, and how |
+| `src/heap.c` | `kmalloc` and `kfree`, for memory in any size |
 | `src/multiboot.h` | The data a Multiboot bootloader passes to the kernel |
 | `src/panic.c` | Stops the kernel with a message when it can't go on |
 | `src/pic.c` | Sets up hardware interrupts |
@@ -105,5 +130,5 @@ The kernel can't continue. Halting the CPU.
 
 ## What's next
 
-- A heap, to allocate memory in any size instead of whole pages
-- A simple task scheduler
+- User mode, so that a program can crash without taking the kernel with it
+- Reading files from a disk
