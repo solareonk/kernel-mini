@@ -28,6 +28,9 @@ void screen_put(int row, int column, uint8_t color, char c);
 void screen_text(int row, int column, int width, uint8_t color,
                  const char *text);
 
+/* Draws a bar over the whole row, with text at both ends. */
+void screen_bar(int row, const char *left, const char *right);
+
 /*
  * Shows what was drawn, with the cursor in this place. A cursor outside of the
  * screen is invisible. Returns -1 if the program runs in the background, where

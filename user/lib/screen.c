@@ -25,6 +25,14 @@ void screen_text(int row, int column, int width, uint8_t color,
         screen_put(row, column + i, color, *text ? *text++ : ' ');
 }
 
+void screen_bar(int row, const char *left, const char *right)
+{
+    int width = (int)strlen(right) + 1;
+
+    screen_text(row, 0, SCREEN_WIDTH, COLOR_BAR, left);
+    screen_text(row, SCREEN_WIDTH - width, width, COLOR_BAR, right);
+}
+
 void screen_clear(void)
 {
     for (int row = 0; row < SCREEN_HEIGHT; row++)
