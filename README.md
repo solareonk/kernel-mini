@@ -1,8 +1,8 @@
 # kernel-mini
 
 A small 32-bit x86 kernel, written in C with a bit of assembly. It boots through
-Multiboot, catches CPU exceptions such as a divide by zero, and shows what you
-type on the keyboard.
+Multiboot, catches CPU exceptions such as a divide by zero, keeps track of free
+RAM, and shows what you type on the keyboard.
 
 I'm building it to learn how an operating system works from the very first
 instruction. There isn't much here yet, which also makes it easy to read in one
@@ -44,9 +44,11 @@ and linker are installed along with it.
    which tells the CPU what to run when something needs its attention.
 5. It triggers a breakpoint on purpose. If the IDT works, the handler prints a
    message and the kernel carries on.
-6. It sets up the PIC, the chip that passes hardware interrupts to the CPU, and
+6. The bootloader left a map of the machine's memory. The kernel reads it, works
+   out which 4 KB pages are free, and tries one out.
+7. It sets up the PIC, the chip that passes hardware interrupts to the CPU, and
    switches on the keyboard line.
-7. From then on the CPU sleeps until a key is pressed. The keyboard driver turns
+8. From then on the CPU sleeps until a key is pressed. The keyboard driver turns
    the key into a character, and `kernel_main` prints it.
 
 Any other exception prints its name, where it happened, and the error code, then
@@ -64,6 +66,9 @@ halts. To see one, add `__asm__ volatile("ud2");` to `kernel_main`.
 | `src/interrupt_entry.S` | Saves the registers, calls the C handler, restores them |
 | `src/interrupts.c` | Sends each interrupt to the code that deals with it |
 | `src/exceptions.c` | Reports CPU exceptions |
+| `src/pages.c` | Hands out RAM in 4 KB pages and takes it back |
+| `src/multiboot.h` | The data a Multiboot bootloader passes to the kernel |
+| `src/panic.c` | Stops the kernel with a message when it can't go on |
 | `src/pic.c` | Sets up hardware interrupts |
 | `src/keyboard.c` | PS/2 keyboard driver, US layout |
 | `src/io.h` | Reading and writing I/O ports |
@@ -72,5 +77,5 @@ halts. To see one, add `__asm__ volatile("ud2");` to `kernel_main`.
 
 ## What's next
 
-- Memory management, starting with a page allocator and then paging
+- Paging, so the kernel can decide what each address points to
 - A simple task scheduler

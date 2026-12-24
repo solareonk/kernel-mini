@@ -24,6 +24,8 @@ SECTIONS
         *(.bss .bss.*)
     }
 
+    kernel_end = .;
+
     /DISCARD/ : {
         *(.comment)
         *(.eh_frame*)

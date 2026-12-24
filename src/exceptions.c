@@ -1,4 +1,5 @@
 #include "interrupts.h"
+#include "panic.h"
 #include "vga.h"
 
 #define BREAKPOINT 3
@@ -46,8 +47,6 @@ void handle_exception(const struct interrupt_frame *frame)
     print_hex(frame->eip);
     print(", error code ");
     print_hex(frame->error_code);
-    print("\nThe kernel can't continue. Halting the CPU.\n");
-
-    for (;;)
-        __asm__ volatile("cli; hlt");
+    print("\n");
+    stop_kernel();
 }

@@ -4,10 +4,27 @@
 #include "gdt.h"
 #include "idt.h"
 #include "keyboard.h"
+#include "multiboot.h"
+#include "pages.h"
+#include "panic.h"
 #include "pic.h"
 #include "vga.h"
 
-#define MULTIBOOT_BOOTLOADER_MAGIC 0x2BADB002u
+static void test_page_allocator(void)
+{
+    volatile uint32_t *page = page_alloc();
+
+    if (!page)
+        panic("There is no free memory.");
+    *page = 0xCAFEF00D;
+    if (*page != 0xCAFEF00D)
+        panic("Memory doesn't keep what is written to it.");
+    page_free((void *)page);
+
+    print("Allocated page ");
+    print_hex((uint32_t)page);
+    print(", wrote to it, and freed it.\n\n");
+}
 
 /* Shows what is typed, forever. */
 static void echo_keyboard(void)
@@ -32,10 +49,8 @@ static void echo_keyboard(void)
 }
 
 /* Called from boot.S, which halts the CPU once this returns. */
-void kernel_main(uint32_t magic, uint32_t multiboot_info)
+void kernel_main(uint32_t magic, const struct multiboot_info *multiboot_info)
 {
-    (void)multiboot_info;
-
     set_color(VGA_LIGHT_GREY, VGA_BLACK);
     clear_screen();
 
@@ -59,6 +74,14 @@ void kernel_main(uint32_t magic, uint32_t multiboot_info)
     print("Triggering a breakpoint to test the IDT.\n");
     __asm__ volatile("int3");
     print("Back in kernel_main.\n\n");
+
+    pages_init(multiboot_info);
+    print("Found ");
+    print_dec(pages_free_count());
+    print(" free pages of RAM (");
+    print_dec(pages_free_count() / (1024 * 1024 / PAGE_SIZE));
+    print(" MB).\n");
+    test_page_allocator();
 
     pic_init();
     keyboard_init();
