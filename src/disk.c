@@ -1,6 +1,7 @@
 #include "disk.h"
 
 #include "io.h"
+#include "tasks.h"
 
 /* The first of two ATA channels, at the same ports ever since the 1980s. */
 #define DATA_PORT    0x1F0
@@ -27,8 +28,12 @@
 /* The sector number has 28 bits. */
 #define MAX_SECTORS (1u << 28)
 
-/* A few seconds. Reading a port takes at least a microsecond on a real PC. */
-#define PATIENCE 5000000
+/*
+ * Most of the time the drive answers right away. If it doesn't, sleep between
+ * the tries, and give up after a few seconds.
+ */
+#define POLLS_PER_TRY 10000
+#define MAX_TRIES     500
 
 static uint32_t sector_count;
 
@@ -42,18 +47,25 @@ static void pause_briefly(void)
 static bool wait_for_data(void)
 {
     pause_briefly();
-    for (int i = 0; i < PATIENCE; i++) {
-        uint8_t status = inb(STATUS_PORT);
+    for (int try = 0; try < MAX_TRIES; try++) {
+        for (int i = 0; i < POLLS_PER_TRY; i++) {
+            uint8_t status = inb(STATUS_PORT);
 
-        if (status & STATUS_BUSY) {
-            /* Made for loops like this one. QEMU gets to do its part sooner. */
-            __asm__ volatile("pause");
-            continue;
+            if (status & STATUS_BUSY)
+                continue;
+            if (status & (STATUS_ERROR | STATUS_FAULT))
+                return false;
+            if (status & STATUS_DATA_READY)
+                return true;
         }
-        if (status & (STATUS_ERROR | STATUS_FAULT))
-            return false;
-        if (status & STATUS_DATA_READY)
-            return true;
+
+        /*
+         * This is more than politeness. QEMU can only read the file behind the
+         * disk when we leave it some time. While the kernel starts up there are
+         * no tasks yet, and then all we can do is keep asking.
+         */
+        if (task_name())
+            task_sleep(1);
     }
     return false;
 }
