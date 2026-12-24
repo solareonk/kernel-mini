@@ -4,6 +4,7 @@ is in user/.
   files   Shows what is on the disk. Move with the arrows, and open with Enter
   edit    A text editor: edit todo.txt
   note    Adds lines to a file: note todo.txt
+  snake   A game. Steer with the arrows, and eat to grow
   hello   Says hello. Give it a name: hello Ada
   guess   A guessing game
   count   Counts until you press Ctrl+C

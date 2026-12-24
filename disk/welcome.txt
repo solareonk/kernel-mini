@@ -8,3 +8,4 @@ Type the name of a program to run it. Try these:
   edit todo.txt
   cat notes/programs.txt
   start clock
+  snake

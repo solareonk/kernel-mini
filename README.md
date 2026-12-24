@@ -3,8 +3,8 @@
 A small 32-bit x86 kernel, written in C with a bit of assembly. It boots through
 Multiboot, manages its own memory, and runs several programs from a disk at once.
 They run in user mode, so one that crashes doesn't take the kernel with it. There
-is a small shell to control it all, a text editor, and a file browser, and what
-you save is still there next time.
+is a small shell to control it all, a text editor, a file browser, and a game of
+Snake, and what you save is still there next time.
 
 I'm building it to learn how an operating system works from the very first
 instruction. It's still small enough to read in an afternoon.
@@ -52,6 +52,9 @@ The rest are programs on the disk. Type the name of one to run it:
   a program, or edits a file.
 - `edit todo.txt` opens a file in the text editor, or starts a new one.
 - `note todo.txt` adds a few lines to a file, without a whole editor.
+- `snake` is the game. Steer with the arrow keys, and don't hit the walls or
+  yourself. Your best score is saved in `snake.best`, so remove that file to start
+  over.
 - `hello Ada` says hello to Ada.
 - `guess` is a guessing game.
 - `crash` breaks the rules in a few different ways. The kernel stops it each time,
@@ -149,6 +152,10 @@ Save it as `user/repeat.c`, start the kernel again, and try `repeat after me`.
 Everything a program can use is in `user/lib/lib.h`: printing, reading lines and
 single keys, sleeping, checking the time, working with files and folders, and
 running other programs. `user/note.c` is a short example.
+
+A game can't stop and wait until you press something. That's what `wait_key` is
+for: it waits for a key, but only for as long as you tell it to. `user/snake.c`
+uses it to move the snake along while you think.
 
 To use the whole screen, include `screen.h` too. You draw into a copy of the
 screen and then show it all at once. When the program ends, the kernel puts back
@@ -264,6 +271,7 @@ gets caught too, instead of quietly overwriting something else.
 | `user/` | The programs that end up on the disk |
 | `user/edit.c` | The text editor |
 | `user/files.c` | The file browser |
+| `user/snake.c` | Snake |
 | `user/lib/` | What the programs share, like printing and drawing |
 | `disk/` | Everything else that goes on the disk |
 | `tools/mkdisk.c` | Makes `disk.img` and keeps it up to date |

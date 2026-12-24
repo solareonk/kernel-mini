@@ -19,9 +19,12 @@ void dialog_say(uint8_t color, const char *before, const char *name,
                 const char *after);
 
 /*
- * Shows everything that was drawn, with the cursor in this place, and waits for
- * a key. Ends the program if it runs in the background, without a screen.
+ * Shows everything that was drawn, with the cursor in this place. Ends the
+ * program if it runs in the background, without a screen.
  */
+void dialog_show(int cursor_row, int cursor_column);
+
+/* The same with the bottom row, and then waits for a key. */
 int dialog_read_key(int cursor_row, int cursor_column);
 
 /* Asks something that takes one key to answer, and returns that key. */

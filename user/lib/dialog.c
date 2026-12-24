@@ -28,8 +28,7 @@ void dialog_say(uint8_t color, const char *before, const char *name,
     message_color = color;
 }
 
-/* Shows what was drawn, and waits. */
-static int show(int cursor_row, int cursor_column)
+void dialog_show(int cursor_row, int cursor_column)
 {
     if (screen_show(cursor_row, cursor_column) < 0) {
         /* Stay for a moment, or nobody can read this on the bottom line. */
@@ -37,6 +36,11 @@ static int show(int cursor_row, int cursor_column)
         sleep(3000);
         exit(1);
     }
+}
+
+static int show_and_wait(int cursor_row, int cursor_column)
+{
+    dialog_show(cursor_row, cursor_column);
 
     int key = read_key();
 
@@ -51,7 +55,7 @@ int dialog_read_key(int cursor_row, int cursor_column)
     else
         screen_text(DIALOG_ROW, 0, SCREEN_WIDTH, COLOR_BAR, all_keys);
     message[0] = '\0';
-    return show(cursor_row, cursor_column);
+    return show_and_wait(cursor_row, cursor_column);
 }
 
 int dialog_ask(const char *before, const char *name, const char *after)
@@ -89,7 +93,7 @@ bool dialog_read_text(const char *question, char *text, size_t size)
     for (;;) {
         int column = draw_text(question, typed,
                                selected ? COLOR_MARKED : COLOR_BAR);
-        int key    = show(DIALOG_ROW, column);
+        int key    = show_and_wait(DIALOG_ROW, column);
 
         if (key == KEY_ESCAPE || key == KEY_CONTROL('c'))
             return false;
