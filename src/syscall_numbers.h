@@ -14,9 +14,17 @@
 #define SYSCALL_SLEEP     3     /* milliseconds */
 #define SYSCALL_UPTIME    4     /* returns milliseconds */
 
-/* These return -1 if it didn't work. */
+/* These return one of the last two if it didn't work. */
 #define SYSCALL_READ_FILE   5   /* path, address, size; returns the file's size */
 #define SYSCALL_WRITE_FILE  6   /* path, address, size */
 #define SYSCALL_DELETE_FILE 7   /* path */
+#define SYSCALL_LIST_FILES  8   /* path, address, size; returns the list's size */
+#define SYSCALL_NOT_FOUND   (-1)
+#define SYSCALL_FAILED      (-2)
+
+/* Only for the program in front. Others get -1, or wait until they're stopped. */
+#define SYSCALL_RUN         9   /* path, arguments; returns the exit code */
+#define SYSCALL_READ_KEY    10  /* returns the key, see keys.h */
+#define SYSCALL_SHOW_SCREEN 11  /* address of 80x24 cells, cursor */
 
 #endif

@@ -1,7 +1,5 @@
 #include "lib.h"
 
-#include "../../src/syscall_numbers.h"
-
 /* The kernel starts the program here. */
 _Noreturn void _start(const char *arguments)
 {
@@ -22,11 +20,7 @@ uint32_t system_call(uint32_t number, uint32_t a, uint32_t b, uint32_t c)
 
 void print(const char *text)
 {
-    size_t length = 0;
-
-    while (text[length])
-        length++;
-    system_call(SYSCALL_WRITE, (uint32_t)text, length, 0);
+    system_call(SYSCALL_WRITE, (uint32_t)text, strlen(text), 0);
 }
 
 void print_number(int number)
@@ -49,6 +43,11 @@ void print_number(int number)
 size_t read_line(char *line, size_t size)
 {
     return system_call(SYSCALL_READ_LINE, (uint32_t)line, size, 0);
+}
+
+int read_key(void)
+{
+    return (int)system_call(SYSCALL_READ_KEY, 0, 0, 0);
 }
 
 void sleep(uint32_t milliseconds)
@@ -84,6 +83,17 @@ int delete_file(const char *path)
     return (int)system_call(SYSCALL_DELETE_FILE, (uint32_t)path, 0, 0);
 }
 
+int list_files(const char *path, char *to, size_t size)
+{
+    return (int)system_call(SYSCALL_LIST_FILES, (uint32_t)path, (uint32_t)to,
+                            size);
+}
+
+int run(const char *path, const char *arguments)
+{
+    return (int)system_call(SYSCALL_RUN, (uint32_t)path, (uint32_t)arguments, 0);
+}
+
 int strcmp(const char *a, const char *b)
 {
     while (*a && *a == *b) {
@@ -91,6 +101,29 @@ int strcmp(const char *a, const char *b)
         b++;
     }
     return (unsigned char)*a - (unsigned char)*b;
+}
+
+size_t strlen(const char *text)
+{
+    size_t length = 0;
+
+    while (text[length])
+        length++;
+    return length;
+}
+
+void *memmove(void *destination, const void *source, size_t count)
+{
+    char       *to   = destination;
+    const char *from = source;
+
+    if (to <= from)
+        return memcpy(destination, source, count);
+
+    /* Back to front, or it would overwrite what it still has to copy. */
+    for (size_t i = count; i > 0; i--)
+        to[i - 1] = from[i - 1];
+    return destination;
 }
 
 /* GCC expects these two to exist, even if the program never mentions them. */

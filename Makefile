@@ -19,7 +19,8 @@ OBJS   := $(addprefix $(BUILD)/,$(addsuffix .o,$(basename $(notdir $(SRCS)))))
 
 # Every C file in user/ becomes a program with the same name.
 PROGRAMS := $(patsubst user/%.c,$(BUILD)/user/%,$(wildcard user/*.c))
-USER_LIB := $(BUILD)/user/lib/lib.o
+USER_LIB := $(BUILD)/user/lib/lib.a
+LIB_OBJS := $(patsubst user/%.c,$(BUILD)/user/%.o,$(wildcard user/lib/*.c))
 
 .PHONY: all disk run clean
 .SECONDARY:
@@ -40,6 +41,10 @@ $(BUILD)/user/%.o: user/%.c | $(BUILD)/user/lib
 
 $(BUILD)/user/%: $(BUILD)/user/%.o $(USER_LIB) user/lib/program.ld
 	$(CC) -T user/lib/program.ld -ffreestanding -nostdlib -s -o $@ $< $(USER_LIB) -lgcc
+
+# From a library, a program only gets the files that it uses.
+$(USER_LIB): $(LIB_OBJS)
+	$(CROSS)ar rcs $@ $^
 
 $(BUILD) $(BUILD)/user/lib:
 	mkdir -p $@
@@ -62,4 +67,4 @@ run: all
 clean:
 	rm -rf $(BUILD)
 
--include $(OBJS:.o=.d) $(PROGRAMS:=.d) $(USER_LIB:.o=.d)
+-include $(OBJS:.o=.d) $(PROGRAMS:=.d) $(LIB_OBJS:.o=.d)
