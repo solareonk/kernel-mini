@@ -21,6 +21,12 @@ void print(const char *s);
 void print_dec(uint32_t value);
 void print_hex(uint32_t value);
 
+/* For text that could contain anything. Shows what it can. */
+void print_text(const char *text, size_t size);
+
+/* Moves to the start of a line, unless the cursor is there already. */
+void finish_line(void);
+
 /* Adds spaces so that whatever comes next lines up. */
 void print_padded(const char *s, size_t width);
 

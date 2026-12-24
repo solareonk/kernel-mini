@@ -8,12 +8,13 @@ LDFLAGS := -T linker.ld -ffreestanding -nostdlib
 
 BUILD  := build
 KERNEL := $(BUILD)/kernel.elf
+DISK   := $(BUILD)/disk
 SRCS   := $(wildcard src/*.S src/*.c)
 OBJS   := $(addprefix $(BUILD)/,$(addsuffix .o,$(basename $(notdir $(SRCS)))))
 
-.PHONY: all run clean
+.PHONY: all disk run clean
 
-all: $(KERNEL)
+all: $(KERNEL) disk
 
 $(KERNEL): $(OBJS) linker.ld
 	$(CC) $(LDFLAGS) -o $@ $(OBJS) -lgcc
@@ -27,8 +28,15 @@ $(BUILD)/%.o: src/%.c | $(BUILD)
 $(BUILD):
 	mkdir -p $@
 
-run: $(KERNEL)
-	$(QEMU) -kernel $(KERNEL)
+disk: | $(BUILD)
+	rm -rf $(DISK)
+	cp -R disk $(DISK)
+
+# QEMU shows the folder to the kernel as a FAT16 disk. With snapshot=on, nothing
+# the kernel writes can end up in the folder.
+run: all
+	$(QEMU) -kernel $(KERNEL) \
+		-drive file=fat:$(DISK),format=raw,if=ide,snapshot=on
 
 clean:
 	rm -rf $(BUILD)

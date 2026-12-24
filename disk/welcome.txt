@@ -1,0 +1,9 @@
+Welcome to the disk!
+
+This is a folder on your computer that QEMU presents as a FAT16 hard disk. Add
+a file to disk/ in the project, start the kernel again, and it shows up here.
+
+Try these:
+  ls notes
+  cat notes/programs.txt
+  run guess

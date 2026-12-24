@@ -119,6 +119,29 @@ void print_hex(uint32_t value)
         put_char("0123456789ABCDEF"[(value >> shift) & 0xF]);
 }
 
+void print_text(const char *text, size_t size)
+{
+    for (size_t i = 0; i < size; i++) {
+        char c = text[i];
+
+        if (c == '\n' || (c >= ' ' && c < 127)) {
+            put_char(c);
+        } else if (c == '\t') {
+            do
+                put_char(' ');
+            while (cursor_col % 8 != 0);
+        } else if (c != '\r') {
+            put_char('?');
+        }
+    }
+}
+
+void finish_line(void)
+{
+    if (cursor_col > 0)
+        put_char('\n');
+}
+
 void print_padded(const char *s, size_t width)
 {
     size_t length = 0;

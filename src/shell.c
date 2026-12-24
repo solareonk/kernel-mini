@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "fat.h"
 #include "heap.h"
 #include "keyboard.h"
 #include "pages.h"
@@ -30,6 +31,8 @@ static void uptime(const char *arguments);
 static void tasks(const char *arguments);
 static void start(const char *arguments);
 static void stop(const char *arguments);
+static void ls(const char *arguments);
+static void cat(const char *arguments);
 static void reboot(const char *arguments);
 static void shutdown(const char *arguments);
 
@@ -43,6 +46,8 @@ static const struct command commands[] = {
     { "tasks",    "List what is running",                      tasks },
     { "start",    "Start a program in the background",         start },
     { "stop",     "Stop a program",                            stop },
+    { "ls",       "List the files in a folder",                ls },
+    { "cat",      "Show a text file",                          cat },
     { "reboot",   "Restart the computer",                      reboot },
     { "shutdown", "Turn the computer off",                     shutdown },
 };
@@ -147,6 +152,90 @@ static void stop(const char *arguments)
         program_stop(arguments);
     else
         programs_list();
+}
+
+static void explain(const char *path, enum fat_result result)
+{
+    if (result == FAT_NO_DISK) {
+        print("There is no disk to read from.\n");
+    } else if (result == FAT_NOT_FOUND) {
+        print("There is no ");
+        print(path);
+        print(" on the disk.\n");
+    } else {
+        print(path);
+        print(result == FAT_NO_MEMORY
+                  ? " is too big to fit in memory.\n"
+                  : " can't be read. The disk may be damaged.\n");
+    }
+}
+
+/* Reads a file for a command. If that fails, says why and returns NULL. */
+static void *read_file(const char *path, struct fat_file *file)
+{
+    void           *contents = NULL;
+    enum fat_result result   = fat_find(path, file);
+
+    if (result == FAT_OK && file->is_folder) {
+        print(path);
+        print(" is a folder.\n");
+        return NULL;
+    }
+    if (result == FAT_OK)
+        result = fat_read(file, &contents);
+    if (result != FAT_OK)
+        explain(path, result);
+    return contents;
+}
+
+static void show_file(const struct fat_file *file)
+{
+    /* Like everywhere else, a dot in front means it's not worth showing. */
+    if (file->name[0] == '.')
+        return;
+
+    print_padded(file->name, 23);
+    if (file->is_folder) {
+        print(" folder\n");
+        return;
+    }
+    print(" ");
+    print_dec(file->size);
+    print(file->size == 1 ? " byte\n" : " bytes\n");
+}
+
+static void ls(const char *arguments)
+{
+    struct fat_file folder;
+    enum fat_result result = fat_find(arguments, &folder);
+
+    if (result == FAT_OK && !folder.is_folder) {
+        print(arguments);
+        print(" is a file, not a folder.\n");
+        return;
+    }
+    if (result == FAT_OK)
+        result = fat_list(&folder, show_file);
+    if (result != FAT_OK)
+        explain(*arguments ? arguments : "The main folder", result);
+}
+
+static void cat(const char *arguments)
+{
+    struct fat_file file;
+
+    if (*arguments == '\0') {
+        print("cat needs the name of a file.\n");
+        return;
+    }
+
+    char *text = read_file(arguments, &file);
+
+    if (!text)
+        return;
+    print_text(text, file.size);
+    finish_line();
+    kfree(text);
 }
 
 static void reboot(const char *arguments)

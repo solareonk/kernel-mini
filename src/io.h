@@ -22,4 +22,10 @@ static inline uint8_t inb(uint16_t port)
     return value;
 }
 
+/* Reads the same port again and again, 16 bits at a time. */
+static inline void insw(uint16_t port, void *buffer, uint32_t count)
+{
+    __asm__ volatile("rep insw" : "+D"(buffer), "+c"(count) : "d"(port) : "memory");
+}
+
 #endif

@@ -1,6 +1,7 @@
 #include <stdint.h>
 
 #include "double_fault.h"
+#include "fat.h"
 #include "gdt.h"
 #include "heap.h"
 #include "idt.h"
@@ -49,6 +50,21 @@ static void test_heap(void)
     print(", wrote to them, and freed them.\n");
 }
 
+static void find_disk(void)
+{
+    switch (fat_init()) {
+    case FAT_OK:
+        print("Found a FAT16 disk.\n\n");
+        break;
+    case FAT_NO_DISK:
+        print("No disk found.\n\n");
+        break;
+    default:
+        print("The disk isn't FAT16, so its files can't be read.\n\n");
+        break;
+    }
+}
+
 /* Called from boot.S, which halts the CPU once this returns. */
 void kernel_main(uint32_t magic, const struct multiboot_info *multiboot_info)
 {
@@ -89,7 +105,8 @@ void kernel_main(uint32_t magic, const struct multiboot_info *multiboot_info)
     print("Turned on paging.\n");
     test_heap();
     tasks_init();
-    print("Set up multitasking.\n\n");
+    print("Set up multitasking.\n");
+    find_disk();
 
     pic_init();
     timer_init();

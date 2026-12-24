@@ -1,0 +1,6 @@
+Programs live on the disk too. Their source code is in user/.
+
+  hello   Says hello. Give it a name: run hello Ada
+  guess   A guessing game
+  count   Counts until you press Ctrl+C
+  crash   Breaks the rules on purpose, and gets stopped
