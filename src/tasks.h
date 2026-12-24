@@ -50,6 +50,10 @@ void task_sleep_or_stop(uint32_t milliseconds);
  */
 void task_wait(const void *event);
 void task_wait_or_stop(const void *event);
+
+/* The same, but no longer than until this tick. */
+void task_wait_until_or_stop(const void *event, uint32_t tick);
+
 void task_notify(const void *event);
 
 /* For the interrupt handler: counts time, and moves on to the next task. */

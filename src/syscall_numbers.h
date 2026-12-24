@@ -26,5 +26,6 @@
 #define SYSCALL_RUN         9   /* path, arguments; returns the exit code */
 #define SYSCALL_READ_KEY    10  /* returns the key, see keys.h */
 #define SYSCALL_SHOW_SCREEN 11  /* address of 80x24 cells, cursor */
+#define SYSCALL_WAIT_KEY    12  /* milliseconds; returns the key, or 0 */
 
 #endif

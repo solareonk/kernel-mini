@@ -26,6 +26,12 @@ size_t read_line(char *line, size_t size);
 /* Waits for a single key, and doesn't show it. See src/keys.h. */
 int read_key(void);
 
+/*
+ * The same, but gives up after this long and returns 0. That's how a game keeps
+ * going while nobody types. With 0 milliseconds it doesn't wait at all.
+ */
+int wait_key(uint32_t milliseconds);
+
 void sleep(uint32_t milliseconds);
 
 /* Milliseconds since the kernel started. */

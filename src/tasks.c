@@ -28,7 +28,8 @@ struct task {
     void          (*run)(void);
     enum task_state state;
     uint32_t        wake_at;        /* the tick to wake up at, if SLEEPING */
-    const void     *event;          /* what it needs to hear about, if WAITING */
+    const void     *event;          /* what it waits for, if WAITING */
+    bool            has_limit;      /* and it also wakes up at that tick */
     uint32_t        cpu_ticks;
     bool            should_stop;
     bool            wakes_to_stop;  /* it's fine to end this wait early */
@@ -252,9 +253,7 @@ static void sleep(uint32_t milliseconds, bool or_stop)
 {
     uint32_t flags = disable_interrupts();
 
-    /* One extra, because part of the current tick is already over. */
-    current->wake_at = timer_ticks() + milliseconds / MS_PER_TICK +
-                       (milliseconds % MS_PER_TICK != 0) + 1;
+    current->wake_at = timer_after(milliseconds);
     stop_running(SLEEPING, or_stop);
     restore_interrupts(flags);
 }
@@ -271,13 +270,23 @@ void task_sleep_or_stop(uint32_t milliseconds)
 
 void task_wait(const void *event)
 {
-    current->event = event;
+    current->event     = event;
+    current->has_limit = false;
     stop_running(WAITING, false);
 }
 
 void task_wait_or_stop(const void *event)
 {
-    current->event = event;
+    current->event     = event;
+    current->has_limit = false;
+    stop_running(WAITING, true);
+}
+
+void task_wait_until_or_stop(const void *event, uint32_t tick)
+{
+    current->event     = event;
+    current->has_limit = true;
+    current->wake_at   = tick;
     stop_running(WAITING, true);
 }
 
@@ -294,6 +303,12 @@ void task_notify(const void *event)
     restore_interrupts(flags);
 }
 
+static bool wakes_by_itself(const struct task *task)
+{
+    return task->state == SLEEPING ||
+           (task->state == WAITING && task->has_limit);
+}
+
 void tasks_tick(void)
 {
     current->cpu_ticks++;
@@ -301,9 +316,7 @@ void tasks_tick(void)
     for (int slot = 0; slot < MAX_TASKS; slot++) {
         struct task *task = tasks[slot];
 
-        /* Subtracting first keeps this right when the tick count wraps. */
-        if (task && task->state == SLEEPING &&
-            (int32_t)(timer_ticks() - task->wake_at) >= 0)
+        if (task && wakes_by_itself(task) && timer_reached(task->wake_at))
             task->state = READY;
     }
 }

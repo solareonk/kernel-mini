@@ -66,6 +66,12 @@ static uint32_t read_key(void)
     return (uint32_t)keyboard_read_key();
 }
 
+static uint32_t wait_key(uint32_t milliseconds)
+{
+    process_set_reads_keys(true);
+    return (uint32_t)keyboard_wait_key(milliseconds);
+}
+
 #define NOT_POSSIBLE ((uint32_t)-1)
 
 /* Only the program knows how long a text is, so look at one page at a time. */
@@ -208,6 +214,8 @@ static uint32_t run(uint32_t number, uint32_t a, uint32_t b, uint32_t c)
         return read_key();
     case SYSCALL_SHOW_SCREEN:
         return show_screen(a, b);
+    case SYSCALL_WAIT_KEY:
+        return wait_key(a);
     default:
         return NOT_POSSIBLE;
     }

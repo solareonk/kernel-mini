@@ -1,6 +1,7 @@
 #ifndef TIMER_H
 #define TIMER_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define TIMER_IRQ 0
@@ -18,5 +19,12 @@ uint32_t timer_ticks(void);
 
 /* Whole seconds since timer_init. */
 uint32_t timer_seconds(void);
+
+/*
+ * For waiting: the tick by which at least this much time will have passed, and
+ * whether it's here yet.
+ */
+uint32_t timer_after(uint32_t milliseconds);
+bool timer_reached(uint32_t tick);
 
 #endif

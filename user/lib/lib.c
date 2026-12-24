@@ -50,6 +50,11 @@ int read_key(void)
     return (int)system_call(SYSCALL_READ_KEY, 0, 0, 0);
 }
 
+int wait_key(uint32_t milliseconds)
+{
+    return (int)system_call(SYSCALL_WAIT_KEY, milliseconds, 0, 0);
+}
+
 void sleep(uint32_t milliseconds)
 {
     system_call(SYSCALL_SLEEP, milliseconds, 0, 0);

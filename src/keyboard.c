@@ -10,6 +10,7 @@
 #include "pic.h"
 #include "process.h"
 #include "tasks.h"
+#include "timer.h"
 
 #define DATA_PORT   0x60
 #define STATUS_PORT 0x64
@@ -198,6 +199,23 @@ void keyboard_interrupt(void)
     handle(inb(DATA_PORT));
 }
 
+static bool has_key(void)
+{
+    return head != tail && process_is_in_front();
+}
+
+/* Returns 0 if there is nothing to take. */
+static int take_key(void)
+{
+    if (!has_key() || task_should_stop())
+        return 0;
+
+    int key = buffer[tail];
+
+    tail = (tail + 1) % BUFFER_SIZE;
+    return key;
+}
+
 int keyboard_read_key(void)
 {
     /*
@@ -206,15 +224,25 @@ int keyboard_read_key(void)
      */
     uint32_t flags = disable_interrupts();
 
-    while ((head == tail || !process_is_in_front()) && !task_should_stop())
+    while (!has_key() && !task_should_stop())
         task_wait_or_stop(KEY_TYPED);
 
-    int key = 0;
+    int key = take_key();
 
-    if (!task_should_stop()) {
-        key  = buffer[tail];
-        tail = (tail + 1) % BUFFER_SIZE;
-    }
+    restore_interrupts(flags);
+    return key;
+}
+
+int keyboard_wait_key(uint32_t milliseconds)
+{
+    uint32_t flags = disable_interrupts();
+    uint32_t end   = timer_after(milliseconds);
+
+    while (milliseconds > 0 && !has_key() && !task_should_stop() &&
+           !timer_reached(end))
+        task_wait_until_or_stop(KEY_TYPED, end);
+
+    int key = take_key();
 
     restore_interrupts(flags);
     return key;
