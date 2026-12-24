@@ -168,7 +168,10 @@ static char *trim(char *line)
     return line;
 }
 
-/* Splits the line after the first word: "echo hi" becomes "echo" and "hi". */
+/*
+ * Splits the line after the first word: "echo hi" becomes "echo" and "hi". If
+ * there is no such command, it could still be the name of a program.
+ */
 static void run_command(char *line)
 {
     const char *name = take_word(&line);
@@ -183,6 +186,10 @@ static void run_command(char *line)
         }
     }
 
+    if (files_exist(name)) {
+        programs_run_for(name, line);
+        return;
+    }
     print("Unknown command: ");
     print(name);
     print(". Type help for a list.\n");

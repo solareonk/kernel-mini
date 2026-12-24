@@ -5,15 +5,19 @@
 
 static char text[16 * 1024];
 
-/* Returns how long it is, or -1 if it's too big. */
+/* Returns how long it is, or -1 if that didn't work. */
 static int load(const char *path)
 {
     int size = read_file(path, text, sizeof(text) - LINE_SIZE);
 
-    if (size < 0)
+    if (size == NOT_FOUND)
         return 0;
-    if (size > (int)sizeof(text) - LINE_SIZE)
+    if (size < 0 || size > (int)sizeof(text) - LINE_SIZE) {
+        print(path);
+        print(size < 0 ? " can't be read.\n"
+                       : " is too big for this program.\n");
         return -1;
+    }
 
     /* Don't add to the last line if somebody forgot to end it. */
     if (size > 0 && text[size - 1] != '\n')
@@ -39,17 +43,14 @@ static int add_lines(int size)
 int main(const char *arguments)
 {
     if (!*arguments) {
-        print("Which file? Try: run note todo.txt\n");
+        print("Which file? Try: note todo.txt\n");
         return 0;
     }
 
     int size = load(arguments);
 
-    if (size < 0) {
-        print(arguments);
-        print(" is too big for this program.\n");
+    if (size < 0)
         return 1;
-    }
     print(text);
     print("Type your lines, and an empty one to save.\n");
     size = add_lines(size);
