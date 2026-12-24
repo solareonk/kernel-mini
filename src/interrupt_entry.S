@@ -1,3 +1,5 @@
+#include "gdt.h"
+
 /*
  * The CPU doesn't say which interrupt it is running, so each one gets its own
  * stub that pushes its number. Some exceptions also push an error code; the
@@ -73,9 +75,24 @@ interrupt 45
 interrupt 46
 interrupt 47
 
+/* SYSCALL_VECTOR */
+.section .rodata
+.global syscall_stub
+syscall_stub:
+interrupt 128
+
 .section .text
 interrupt_common:
     pusha                   /* saves every general-purpose register */
+    push %ds
+    push %es
+    push %fs
+    push %gs
+
+    /* A program can put anything in these, so don't rely on them. */
+    mov $KERNEL_DATA_SELECTOR, %eax
+    mov %eax, %ds
+    mov %eax, %es
     cld
 
     mov %esp, %ebx          /* pusha saved ebx, and C code won't change it */
@@ -85,6 +102,10 @@ interrupt_common:
     call interrupt_handler
     mov %ebx, %esp
 
+    pop %gs
+    pop %fs
+    pop %es
+    pop %ds
     popa
     add $8, %esp            /* drop the interrupt number and error code */
     iret

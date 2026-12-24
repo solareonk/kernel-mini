@@ -12,7 +12,12 @@ DISK   := $(BUILD)/disk
 SRCS   := $(wildcard src/*.S src/*.c)
 OBJS   := $(addprefix $(BUILD)/,$(addsuffix .o,$(basename $(notdir $(SRCS)))))
 
+# Every C file in user/ becomes a program with the same name.
+PROGRAMS := $(patsubst user/%.c,$(BUILD)/user/%,$(wildcard user/*.c))
+USER_LIB := $(BUILD)/user/lib/lib.o
+
 .PHONY: all disk run clean
+.SECONDARY:
 
 all: $(KERNEL) disk
 
@@ -25,12 +30,20 @@ $(BUILD)/%.o: src/%.S | $(BUILD)
 $(BUILD)/%.o: src/%.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD):
+$(BUILD)/user/%.o: user/%.c | $(BUILD)/user/lib
+	$(CC) $(CFLAGS) -Iuser/lib -c $< -o $@
+
+$(BUILD)/user/%: $(BUILD)/user/%.o $(USER_LIB) user/lib/program.ld
+	$(CC) -T user/lib/program.ld -ffreestanding -nostdlib -s -o $@ $< $(USER_LIB) -lgcc
+
+$(BUILD) $(BUILD)/user/lib:
 	mkdir -p $@
 
-disk: | $(BUILD)
+# What goes on the disk: everything in disk/, and the programs.
+disk: $(PROGRAMS)
 	rm -rf $(DISK)
 	cp -R disk $(DISK)
+	cp $(PROGRAMS) $(DISK)
 
 # QEMU shows the folder to the kernel as a FAT16 disk. With snapshot=on, nothing
 # the kernel writes can end up in the folder.
@@ -41,4 +54,4 @@ run: all
 clean:
 	rm -rf $(BUILD)
 
--include $(OBJS:.o=.d)
+-include $(OBJS:.o=.d) $(PROGRAMS:=.d) $(USER_LIB:.o=.d)

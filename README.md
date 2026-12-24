@@ -1,8 +1,9 @@
 # kernel-mini
 
 A small 32-bit x86 kernel, written in C with a bit of assembly. It boots through
-Multiboot, manages its own memory, runs several tasks at once, and gives you a
-small shell to type commands into.
+Multiboot, manages its own memory, and runs several tasks at once. It also reads
+programs from a disk and runs them in user mode, so a program that crashes
+doesn't take the kernel with it. You control it all from a small shell.
 
 I'm building it to learn how an operating system works from the very first
 instruction. It's still small enough to read in an afternoon.
@@ -34,12 +35,24 @@ This opens a QEMU window. Click it and type a command:
 | `tasks` | Lists what is running, and how much CPU time it used |
 | `start` | Starts a program in the background |
 | `stop` | Stops a program |
+| `ls` | Lists the files in a folder |
+| `cat` | Shows a text file |
+| `run` | Runs a program from the disk |
 | `reboot` | Restarts the computer |
 | `shutdown` | Turns the computer off |
 
-There are two programs to start. `clock` shows the uptime on the bottom line of
-the screen. `primes` looks for prime numbers and never takes a break, which is a
-good way to see that the shell still gets its turn. `stop primes` ends it.
+The programs on the disk are the ones to try first:
+
+- `run hello Ada` says hello to Ada.
+- `run guess` is a guessing game.
+- `run count` counts until you press Ctrl+C, which works for every program.
+- `run crash` breaks the rules in a few different ways. The kernel stops it each
+  time, tells you what it tried to do, and carries on.
+
+Two more are built into the kernel, and `start` runs those in the background.
+`clock` shows the uptime on the bottom line of the screen. `primes` looks for
+prime numbers and never takes a break, which is a good way to see that the shell
+still gets its turn. `stop primes` ends it.
 
 If QEMU captures your mouse, Ctrl+Option+G gives it back. `shutdown` also closes
 the window. It only works in QEMU for now, so on a real PC the kernel stops and
@@ -50,6 +63,44 @@ Use `make` to build without running, and `make clean` to delete the build files.
 Why the cross-compiler? The kernel is an ELF binary for 32-bit x86, and the
 tools that ship with macOS can't link one. `i686-elf-gcc` can, and its assembler
 and linker are installed along with it.
+
+## The disk
+
+QEMU presents a folder on your computer as a hard disk. Put a file in `disk/`,
+run `make run` again, and `ls` will show it. The kernel can read files but not
+write them, and it can't damage the ones in the folder.
+
+It understands FAT16, with long file names and folders. If you attach a disk
+image of your own, it has to be the first IDE drive.
+
+## Writing a program
+
+Every C file in `user/` becomes a program on the disk with the same name. This is
+a complete one:
+
+```c
+#include "lib.h"
+
+int main(const char *arguments)
+{
+    print("You typed: ");
+    print(arguments);
+    print("\n");
+    return 0;
+}
+```
+
+Save it as `user/repeat.c`, start the kernel again, and try `run repeat after me`.
+Everything a program can use is in `user/lib/lib.h`. There isn't much of it yet:
+printing, reading a line, sleeping, and checking the time.
+
+A program runs in ring 3, the CPU's least trusted mode. It sees its own 4 MB of
+memory and nothing else. It can't use I/O ports or switch off interrupts, so for
+anything outside its own memory it has to ask the kernel with a system call,
+which is interrupt `0x80`. The kernel checks every address it gets that way.
+
+One program runs at a time, and the shell waits for it. Floating-point numbers
+don't work yet.
 
 ## How it boots
 
@@ -70,9 +121,11 @@ and linker are installed along with it.
    and the kernel's code becomes read-only.
 8. It tries out the heap, which hands out memory in any size. The heap asks for
    more pages when it runs out and gives them back when it can.
-9. It sets up the PIC, the chip that passes hardware interrupts to the CPU, and
-   switches on the timer and the keyboard.
-10. It starts the shell as a task of its own. What's left of `kernel_main`
+9. It looks for a disk with files it can read. Without one, everything else
+   still works.
+10. It sets up the PIC, the chip that passes hardware interrupts to the CPU, and
+    switches on the timer and the keyboard.
+11. It starts the shell as a task of its own. What's left of `kernel_main`
     becomes the idle task, which puts the CPU to sleep when nobody else needs it.
 
 From then on the timer interrupts whatever is running 100 times per second, and
@@ -81,14 +134,23 @@ or sleeps is skipped until it's ready again.
 
 ## When something goes wrong
 
-Any exception other than the breakpoint prints its name, where it happened, and
-the error code, then halts. A page fault also says what the kernel was trying to
-do. To see one, put `*(volatile int *)NULL = 1;` somewhere after `paging_init()`
+An exception in a program from the disk ends that program, and the shell comes
+back. `run crash null` shows what that looks like:
+
+```text
+CPU exception 14: Page fault in task crash
+EIP 0xE0000086, error code 0x00000006
+Tried to write to 0x00000000, which isn't mapped. Probably a null pointer.
+Stopped crash. Everything else keeps running.
+```
+
+An exception in the kernel itself is a bug, and there's no safe way to go on. The
+kernel prints the same report and halts. To see that, put `*(volatile int *)NULL = 1;` somewhere after `paging_init()`
 in `kernel_main`:
 
 ```text
 CPU exception 14: Page fault
-EIP 0x00100CB7, error code 0x00000002
+EIP 0x00101F11, error code 0x00000002
 Tried to write to 0x00000000, which isn't mapped. Probably a null pointer.
 The kernel can't continue. Halting the CPU.
 ```
@@ -96,8 +158,8 @@ The kernel can't continue. Halting the CPU.
 Every stack has unmapped memory below it, so a function that calls itself forever
 gets caught too, instead of quietly overwriting something else.
 
-All tasks run inside the kernel for now. That means a crash in one of them stops
-everything.
+`clock`, `primes`, and the shell are part of the kernel, so a crash in one of
+those still stops everything.
 
 ## Files
 
@@ -106,7 +168,15 @@ everything.
 | `src/boot.S` | Multiboot header, stack setup, and the jump into C |
 | `src/kernel.c` | `kernel_main`, where the C code starts |
 | `src/shell.c` | The prompt and its commands |
-| `src/programs.c` | The programs you can start from the shell |
+| `src/input.c` | Lets you type and edit a line |
+| `src/programs.c` | The programs that are built into the kernel |
+| `src/process.c` | Runs a program from the disk and cleans up after it |
+| `src/elf.c` | Loads a program from its file into memory |
+| `src/window.c` | The 4 MB of memory that a program gets |
+| `src/user_mode.S` | The jump from the kernel into a program |
+| `src/syscalls.c` | Does what programs ask the kernel for |
+| `src/fat.c` | Finds and reads files on a FAT16 disk |
+| `src/disk.c` | Reads sectors from an IDE disk |
 | `src/tasks.c` | Creates tasks and decides whose turn it is |
 | `src/switch.S` | Switches from one task's stack to another's |
 | `src/vga.c` | Printing to the screen and moving the cursor |
@@ -115,7 +185,7 @@ everything.
 | `src/interrupt_entry.S` | Saves the registers, calls the C handler, restores them |
 | `src/interrupts.c` | Sends each interrupt to the code that deals with it |
 | `src/exceptions.c` | Reports CPU exceptions |
-| `src/double_fault.c` | Reports a full stack, using a spare one |
+| `src/tss.c` | Tells the CPU which stack to use, with a spare for emergencies |
 | `src/pages.c` | Hands out RAM in 4 KB pages and takes it back |
 | `src/paging.c` | Decides which memory can be reached, and how |
 | `src/heap.c` | `kmalloc` and `kfree`, for memory in any size |
@@ -127,10 +197,13 @@ everything.
 | `src/power.c` | Restarts the computer or turns it off |
 | `src/io.h` | Reading and writing I/O ports |
 | `src/string.c` | The few standard C functions the kernel needs |
+| `user/` | The programs that end up on the disk |
+| `user/lib/` | What those programs have in common |
+| `disk/` | Everything else that goes on the disk |
 | `linker.ld` | Where each part of the kernel goes in memory |
 | `Makefile` | Build and run commands |
 
 ## What's next
 
-- User mode, so that a program can crash without taking the kernel with it
-- Reading files from a disk
+- Several programs from the disk at the same time
+- Writing files, and letting programs open them

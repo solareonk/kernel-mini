@@ -3,12 +3,16 @@
 #include "gdt.h"
 #include "interrupts.h"
 #include "pic.h"
+#include "syscall_numbers.h"
 
 #define IDT_ENTRIES 256
 #define STUB_COUNT  (EXCEPTION_COUNT + IRQ_COUNT)
 
 /* Present, ring 0, 32-bit interrupt gate. */
 #define GATE_FLAGS 0x8E
+
+/* The same, but programs may trigger it themselves. */
+#define USER_GATE_FLAGS 0xEE
 
 /* Present, ring 0, task gate. */
 #define TASK_GATE_FLAGS 0x85
@@ -27,18 +31,19 @@ struct idt_pointer {
     uint32_t base;
 } __attribute__((packed));
 
-/* Entry points from interrupt_entry.S, indexed by interrupt number. */
+/* Entry points from interrupt_entry.S, by interrupt number. */
 extern const uint32_t interrupt_stubs[STUB_COUNT];
+extern const uint32_t syscall_stub;
 
 /* Entries left at zero have no handler, so using one raises exception 13. */
 static struct idt_entry idt[IDT_ENTRIES];
 
-static void set_gate(int vector, uint32_t handler)
+static void set_gate(int vector, uint32_t handler, uint8_t flags)
 {
     idt[vector] = (struct idt_entry){
         .offset_low  = handler & 0xFFFF,
         .selector    = KERNEL_CODE_SELECTOR,
-        .flags       = GATE_FLAGS,
+        .flags       = flags,
         .offset_high = handler >> 16,
     };
 }
@@ -54,7 +59,8 @@ void idt_set_task_gate(int vector, uint16_t selector)
 void idt_init(void)
 {
     for (int vector = 0; vector < STUB_COUNT; vector++)
-        set_gate(vector, interrupt_stubs[vector]);
+        set_gate(vector, interrupt_stubs[vector], GATE_FLAGS);
+    set_gate(SYSCALL_VECTOR, syscall_stub, USER_GATE_FLAGS);
 
     struct idt_pointer pointer = {
         .limit = sizeof(idt) - 1,

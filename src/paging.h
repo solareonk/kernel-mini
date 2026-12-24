@@ -4,6 +4,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* What the lowest bits of a page table entry mean. */
+#define PAGE_PRESENT  0x1u
+#define PAGE_WRITABLE 0x2u
+#define PAGE_READONLY 0x0u
+#define PAGE_USER     0x4u
+
 /* RAM never goes past 3 GB, so there's room for these above it. */
 #define STACKS_START 0xC0000000u
 #define HEAP_START   0xD0000000u
@@ -24,5 +30,8 @@ void paging_map(uint32_t address, void *page);
 
 /* Undoes paging_map and returns the page. */
 void *paging_unmap(uint32_t address);
+
+/* Shows the memory of a program, or none if this is NULL. See window.h. */
+void paging_set_window(const uint32_t *window);
 
 #endif

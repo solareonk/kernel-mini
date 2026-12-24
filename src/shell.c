@@ -5,9 +5,10 @@
 
 #include "fat.h"
 #include "heap.h"
-#include "keyboard.h"
+#include "input.h"
 #include "pages.h"
 #include "power.h"
+#include "process.h"
 #include "programs.h"
 #include "string.h"
 #include "tasks.h"
@@ -33,6 +34,7 @@ static void start(const char *arguments);
 static void stop(const char *arguments);
 static void ls(const char *arguments);
 static void cat(const char *arguments);
+static void run(const char *arguments);
 static void reboot(const char *arguments);
 static void shutdown(const char *arguments);
 
@@ -48,6 +50,7 @@ static const struct command commands[] = {
     { "stop",     "Stop a program",                            stop },
     { "ls",       "List the files in a folder",                ls },
     { "cat",      "Show a text file",                          cat },
+    { "run",      "Run a program from the disk",               run },
     { "reboot",   "Restart the computer",                      reboot },
     { "shutdown", "Turn the computer off",                     shutdown },
 };
@@ -238,6 +241,74 @@ static void cat(const char *arguments)
     kfree(text);
 }
 
+static void show_result(const char *name, enum process_result result,
+                        int exit_code)
+{
+    set_color(VGA_LIGHT_GREY, VGA_BLACK);
+    finish_line();
+
+    switch (result) {
+    case PROCESS_ENDED:
+        if (exit_code != 0) {
+            print(name);
+            print(" ended with code ");
+            print_dec((uint32_t)exit_code);
+            print(".\n");
+        }
+        break;
+    case PROCESS_CRASHED:
+        print("Stopped ");
+        print(name);
+        print(". Everything else keeps running.\n");
+        break;
+    case PROCESS_INTERRUPTED:
+        print("Stopped ");
+        print(name);
+        print(".\n");
+        break;
+    case PROCESS_INVALID:
+        print(name);
+        print(" isn't a program this kernel can run.\n");
+        break;
+    case PROCESS_NO_MEMORY:
+        print("There isn't enough memory to run ");
+        print(name);
+        print(".\n");
+        break;
+    }
+}
+
+static void run(const char *arguments)
+{
+    char   name[LINE_SIZE];
+    size_t length = 0;
+
+    if (*arguments == '\0') {
+        print("run needs the name of a program.\n");
+        return;
+    }
+
+    /* The first word is the program, and the rest is for the program. */
+    while (*arguments && *arguments != ' ')
+        name[length++] = *arguments++;
+    name[length] = '\0';
+    while (*arguments == ' ')
+        arguments++;
+
+    struct fat_file file;
+    void           *contents = read_file(name, &file);
+
+    if (!contents)
+        return;
+
+    int                 exit_code;
+    enum process_result result = process_run(name, arguments, contents,
+                                             file.size, &exit_code);
+
+    kfree(contents);
+    show_result(name, result, exit_code);
+}
+
 static void reboot(const char *arguments)
 {
     (void)arguments;
@@ -250,32 +321,6 @@ static void shutdown(const char *arguments)
     (void)arguments;
 
     power_off();
-}
-
-/* Shows what is typed until Enter is pressed. Extra characters are ignored. */
-static void read_line(char *line)
-{
-    size_t length = 0;
-
-    for (;;) {
-        char c = keyboard_read_char();
-
-        if (c == '\n') {
-            put_char(c);
-            line[length] = '\0';
-            return;
-        }
-        if (c == '\b') {
-            /* Stopping at 0 keeps the prompt from being erased. */
-            if (length > 0) {
-                length--;
-                put_char(c);
-            }
-        } else if (length < LINE_SIZE - 1) {
-            line[length++] = c;
-            put_char(c);
-        }
-    }
 }
 
 /* Cuts off the spaces at both ends. Changes the line it is given. */
@@ -327,7 +372,7 @@ void shell_run(void)
     for (;;) {
         set_color(VGA_WHITE, VGA_BLACK);
         print("> ");
-        read_line(line);
+        read_line(line, sizeof(line));
 
         set_color(VGA_LIGHT_GREY, VGA_BLACK);
         run_command(trim(line));

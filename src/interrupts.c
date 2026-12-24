@@ -2,19 +2,14 @@
 
 #include "keyboard.h"
 #include "pic.h"
+#include "process.h"
+#include "syscall_numbers.h"
+#include "syscalls.h"
 #include "tasks.h"
 #include "timer.h"
 
-/* Called from interrupt_entry.S. Returning resumes the interrupted code. */
-void interrupt_handler(const struct interrupt_frame *frame)
+static void handle_irq(int irq)
 {
-    if (frame->vector < EXCEPTION_COUNT) {
-        handle_exception(frame);
-        return;
-    }
-
-    int irq = (int)frame->vector - IRQ_BASE;
-
     switch (irq) {
     case TIMER_IRQ:
         timer_interrupt();
@@ -37,4 +32,19 @@ void interrupt_handler(const struct interrupt_frame *frame)
      * back here, and they need interrupts too.
      */
     task_switch();
+}
+
+/* Called from interrupt_entry.S. Returning resumes the interrupted code. */
+void interrupt_handler(struct interrupt_frame *frame)
+{
+    if (frame->vector < EXCEPTION_COUNT)
+        handle_exception(frame);
+    else if (frame->vector == SYSCALL_VECTOR)
+        handle_syscall(frame);
+    else
+        handle_irq((int)frame->vector - IRQ_BASE);
+
+    /* A good moment to stop: the kernel isn't in the middle of anything. */
+    if (is_from_user(frame) && task_should_stop())
+        process_end(PROCESS_INTERRUPTED, 0);
 }

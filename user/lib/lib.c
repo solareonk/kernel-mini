@@ -1,0 +1,93 @@
+#include "lib.h"
+
+#include "../../src/syscall_numbers.h"
+
+/* The kernel starts the program here. */
+_Noreturn void _start(const char *arguments)
+{
+    exit(main(arguments));
+}
+
+uint32_t system_call(uint32_t number, uint32_t a, uint32_t b)
+{
+    uint32_t result;
+
+    __asm__ volatile("int %1"
+                     : "=a"(result)
+                     : "i"(SYSCALL_VECTOR), "a"(number), "b"(a), "c"(b)
+                     : "memory");
+    return result;
+}
+
+void print(const char *text)
+{
+    size_t length = 0;
+
+    while (text[length])
+        length++;
+    system_call(SYSCALL_WRITE, (uint32_t)text, length);
+}
+
+void print_number(int number)
+{
+    char     text[12];
+    char    *start = text + sizeof(text) - 1;
+    uint32_t left  = number < 0 ? -(uint32_t)number : (uint32_t)number;
+
+    /* The last digit is the easiest to find, so work backwards. */
+    *start = '\0';
+    do {
+        *--start = (char)('0' + left % 10);
+        left /= 10;
+    } while (left > 0);
+    if (number < 0)
+        *--start = '-';
+    print(start);
+}
+
+size_t read_line(char *line, size_t size)
+{
+    return system_call(SYSCALL_READ_LINE, (uint32_t)line, size);
+}
+
+void sleep(uint32_t milliseconds)
+{
+    system_call(SYSCALL_SLEEP, milliseconds, 0);
+}
+
+uint32_t uptime(void)
+{
+    return system_call(SYSCALL_UPTIME, 0, 0);
+}
+
+void exit(int code)
+{
+    system_call(SYSCALL_EXIT, (uint32_t)code, 0);
+    __builtin_unreachable();
+}
+
+int strcmp(const char *a, const char *b)
+{
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return (unsigned char)*a - (unsigned char)*b;
+}
+
+/* GCC expects these two to exist, even if the program never mentions them. */
+void *memset(void *destination, int value, size_t count)
+{
+    void *next = destination;
+
+    __asm__ volatile("rep stosb" : "+D"(next), "+c"(count) : "a"(value) : "memory");
+    return destination;
+}
+
+void *memcpy(void *destination, const void *source, size_t count)
+{
+    void *next = destination;
+
+    __asm__ volatile("rep movsb" : "+D"(next), "+S"(source), "+c"(count) : : "memory");
+    return destination;
+}

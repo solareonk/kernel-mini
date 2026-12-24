@@ -1,12 +1,15 @@
 #include "interrupts.h"
 #include "pages.h"
 #include "panic.h"
+#include "process.h"
 #include "tasks.h"
 #include "vga.h"
+#include "window.h"
 
 /* Bits in the error code of a page fault. */
 #define FAULT_PAGE_PRESENT 0x1
 #define FAULT_WRITE        0x2
+#define FAULT_USER         0x4
 
 static const char *const names[EXCEPTION_COUNT] = {
     [0]  = "Divide error",
@@ -52,15 +55,21 @@ static void explain_page_fault(const struct interrupt_frame *frame)
         print("Tried to read ");
     print_hex(address);
 
-    if (frame->error_code & FAULT_PAGE_PRESENT)
-        print(", which is read-only.");
-    else
+    bool user      = frame->error_code & FAULT_USER;
+    bool in_window = address >= WINDOW_START && address < WINDOW_END;
+
+    if (!(frame->error_code & FAULT_PAGE_PRESENT))
         print(", which isn't mapped.");
+    else if (user && !in_window)
+        print(", which belongs to the kernel.");
+    else
+        print(", which is read-only.");
 
     /* Page 0 is never mapped. A struct field at NULL is a bit above 0. */
     if (address < PAGE_SIZE)
         print(" Probably a null pointer.");
-    if (is_past_stack(address))
+    if (user ? address >= USER_STACK_GAP && address < USER_STACK_BOTTOM
+             : is_past_stack(address))
         print(" Ran out of stack space.");
     print("\n");
 }
@@ -97,5 +106,7 @@ void handle_exception(const struct interrupt_frame *frame)
     report_exception(frame->vector, frame->eip, frame->error_code);
     if (frame->vector == PAGE_FAULT)
         explain_page_fault(frame);
+    if (is_from_user(frame))
+        process_end(PROCESS_CRASHED, 0);
     stop_kernel();
 }

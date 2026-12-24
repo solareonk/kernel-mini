@@ -27,6 +27,16 @@ bool task_exists(uint32_t id);
 /* Ends the current task. */
 _Noreturn void task_exit(void);
 
+/*
+ * A gentler way to end a task: it has to notice by itself. Waiting and sleeping
+ * end early after this, so check task_should_stop when they return.
+ */
+void task_ask_to_stop(uint32_t id);
+bool task_should_stop(void);
+
+/* Gives the current task the memory of a program, or NULL to take it away. */
+void task_set_window(const uint32_t *window);
+
 /* Lets other tasks run for at least this long. */
 void task_sleep(uint32_t milliseconds);
 

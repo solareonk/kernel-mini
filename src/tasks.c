@@ -8,6 +8,7 @@
 #include "paging.h"
 #include "panic.h"
 #include "timer.h"
+#include "tss.h"
 
 #define STACK_PAGES 4
 
@@ -29,6 +30,8 @@ struct task {
     uint32_t        wake_at;        /* the tick to wake up at, if SLEEPING */
     const void     *event;          /* what it needs to hear about, if WAITING */
     uint32_t        cpu_ticks;
+    bool            should_stop;
+    const uint32_t *window;         /* NULL unless it runs a program */
     uint32_t       *stack_pointer;  /* where it left off, if it isn't running */
 };
 
@@ -100,6 +103,8 @@ void task_switch(void)
 
     current = next_task();
     if (current != previous) {
+        paging_set_window(current->window);
+        tss_set_kernel_stack(stack_top(current->slot));
         switch_stack(&previous->stack_pointer, current->stack_pointer);
         destroy_finished();
     }
@@ -204,6 +209,32 @@ bool task_exists(uint32_t id)
     return found;
 }
 
+void task_ask_to_stop(uint32_t id)
+{
+    uint32_t     flags = disable_interrupts();
+    struct task *task  = find(id);
+
+    if (task) {
+        task->should_stop = true;
+        task->state       = READY;
+    }
+    restore_interrupts(flags);
+}
+
+bool task_should_stop(void)
+{
+    return current->should_stop;
+}
+
+void task_set_window(const uint32_t *window)
+{
+    uint32_t flags = disable_interrupts();
+
+    current->window = window;
+    paging_set_window(window);
+    restore_interrupts(flags);
+}
+
 void task_exit(void)
 {
     disable_interrupts();
@@ -220,6 +251,8 @@ static void stop_running(enum task_state state)
 {
     if (current == &idle)
         panic("The idle task can't wait.");
+    if (current->should_stop)
+        return;
     current->state = state;
     task_switch();
 }

@@ -7,6 +7,7 @@
 #include "interrupts.h"
 #include "io.h"
 #include "pic.h"
+#include "process.h"
 #include "tasks.h"
 
 #define DATA_PORT   0x60
@@ -16,6 +17,8 @@
 
 #define KEY_EXTENDED    0xE0    /* prefix for arrows, Delete, and the like */
 #define KEY_RELEASED    0x80    /* set in the code when a key is let go */
+#define KEY_CONTROL     0x1D    /* the right one has KEY_EXTENDED in front */
+#define KEY_C           0x2E
 #define KEY_LEFT_SHIFT  0x2A
 #define KEY_RIGHT_SHIFT 0x36
 #define KEY_CAPS_LOCK   0x3A
@@ -31,6 +34,8 @@ static const char shifted_keys[] =
     "\0\0" "!@#$%^&*()_+\b\0" "QWERTYUIOP{}\n\0" "ASDFGHJKL:\"~\0"
     "|ZXCVBNM<>?\0*\0 ";
 
+static bool left_control;
+static bool right_control;
 static bool left_shift;
 static bool right_shift;
 static bool caps_lock;
@@ -78,15 +83,21 @@ void keyboard_interrupt(void)
         extended = true;
         return;
     }
-    if (extended) {
-        extended = false;
-        return;
-    }
 
     bool    pressed = !(scancode & KEY_RELEASED);
     uint8_t key     = scancode & ~KEY_RELEASED;
 
+    if (extended) {
+        extended = false;
+        if (key == KEY_CONTROL)
+            right_control = pressed;
+        return;
+    }
+
     switch (key) {
+    case KEY_CONTROL:
+        left_control = pressed;
+        return;
     case KEY_LEFT_SHIFT:
         left_shift = pressed;
         return;
@@ -103,6 +114,11 @@ void keyboard_interrupt(void)
 
     if (!pressed || key >= sizeof(normal_keys))
         return;
+    if (left_control || right_control) {
+        if (key == KEY_C)
+            process_interrupt();
+        return;
+    }
 
     char c = normal_keys[key];
     bool shift = left_shift || right_shift;
@@ -123,11 +139,15 @@ char keyboard_read_char(void)
      */
     uint32_t flags = disable_interrupts();
 
-    while (head == tail)
+    while (head == tail && !task_should_stop())
         task_wait(KEY_TYPED);
 
-    char c = buffer[tail];
-    tail = (tail + 1) % BUFFER_SIZE;
+    char c = '\0';
+
+    if (!task_should_stop()) {
+        c    = buffer[tail];
+        tail = (tail + 1) % BUFFER_SIZE;
+    }
 
     restore_interrupts(flags);
     return c;
