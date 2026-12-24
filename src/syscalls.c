@@ -3,7 +3,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "fat.h"
 #include "input.h"
+#include "pages.h"
 #include "process.h"
 #include "string.h"
 #include "syscall_numbers.h"
@@ -54,7 +56,48 @@ static uint32_t read(uint32_t address, uint32_t size)
     return length;
 }
 
-static uint32_t run(uint32_t number, uint32_t a, uint32_t b)
+#define FAILED ((uint32_t)-1)
+
+/* Only the program knows how long a path is, so look at one page at a time. */
+static const char *check_path(uint32_t address)
+{
+    const char *path = (const char *)address;
+
+    check(address, 1, false);
+    while (*path) {
+        path++;
+        if ((uint32_t)path % PAGE_SIZE == 0)
+            check((uint32_t)path, 1, false);
+    }
+    return (const char *)address;
+}
+
+/*
+ * The checks come first, because a program that ends while it's using the disk
+ * would keep it from everyone else.
+ */
+static uint32_t read_file(uint32_t path, uint32_t address, uint32_t size)
+{
+    const char *name = check_path(path);
+    uint32_t    file_size;
+
+    if (size > 0)
+        check(address, size, true);
+    if (fat_read(name, (void *)address, size, &file_size) != FAT_OK)
+        return FAILED;
+    return file_size <= INT32_MAX ? file_size : FAILED;
+}
+
+static uint32_t write_file(uint32_t path, uint32_t address, uint32_t size)
+{
+    const char *name = check_path(path);
+
+    if (size > 0)
+        check(address, size, false);
+    return fat_write(name, (const void *)address, size) == FAT_OK ? 0 : FAILED;
+}
+
+static uint32_t run(uint32_t number, uint32_t a, uint32_t b, uint32_t c)
 {
     switch (number) {
     case SYSCALL_EXIT:
@@ -72,8 +115,14 @@ static uint32_t run(uint32_t number, uint32_t a, uint32_t b)
         return 0;
     case SYSCALL_UPTIME:
         return timer_ticks() * MS_PER_TICK;
+    case SYSCALL_READ_FILE:
+        return read_file(a, b, c);
+    case SYSCALL_WRITE_FILE:
+        return write_file(a, b, c);
+    case SYSCALL_DELETE_FILE:
+        return fat_delete(check_path(a)) == FAT_OK ? 0 : FAILED;
     default:
-        return (uint32_t)-1;
+        return FAILED;
     }
 }
 
@@ -81,6 +130,6 @@ void handle_syscall(struct interrupt_frame *frame)
 {
     /* This can take a while, so let the other tasks have their turns. */
     __asm__ volatile("sti");
-    frame->eax = run(frame->eax, frame->ebx, frame->ecx);
+    frame->eax = run(frame->eax, frame->ebx, frame->ecx, frame->edx);
     __asm__ volatile("cli");
 }
