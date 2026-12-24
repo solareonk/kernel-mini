@@ -6,6 +6,7 @@
 #include "keyboard.h"
 #include "pages.h"
 #include "string.h"
+#include "timer.h"
 #include "vga.h"
 
 #define LINE_SIZE  128  /* including the 0 at the end */
@@ -14,17 +15,22 @@
 struct command {
     const char *name;
     const char *description;
-    void (*run)(void);
+    void (*run)(const char *arguments);  /* what was typed after the name */
 };
 
-static void help(void);
-static void mem(void);
+static void help(const char *arguments);
+static void clear(const char *arguments);
+static void echo(const char *arguments);
+static void mem(const char *arguments);
+static void uptime(const char *arguments);
 
 /* To add a command, write its function and list it here. */
 static const struct command commands[] = {
-    { "help",  "Show this list",              help },
-    { "clear", "Clear the screen",            clear_screen },
-    { "mem",   "Show how much RAM is in use", mem },
+    { "help",   "Show this list",                            help },
+    { "clear",  "Clear the screen",                          clear },
+    { "echo",   "Print the text after it",                   echo },
+    { "mem",    "Show how much RAM is in use",               mem },
+    { "uptime", "Show how long the kernel has been running", uptime },
 };
 
 #define COMMAND_COUNT (sizeof(commands) / sizeof(commands[0]))
@@ -38,13 +44,28 @@ static void print_padded(const char *s, int width)
         put_char(' ');
 }
 
-static void help(void)
+static void help(const char *arguments)
 {
+    (void)arguments;
+
     for (size_t i = 0; i < COMMAND_COUNT; i++) {
         print_padded(commands[i].name, NAME_WIDTH);
         print(commands[i].description);
         print("\n");
     }
+}
+
+static void clear(const char *arguments)
+{
+    (void)arguments;
+
+    clear_screen();
+}
+
+static void echo(const char *arguments)
+{
+    print(arguments);
+    print("\n");
 }
 
 static void print_pages(const char *label, uint32_t pages)
@@ -56,14 +77,31 @@ static void print_pages(const char *label, uint32_t pages)
     print(" KB)\n");
 }
 
-static void mem(void)
+static void mem(const char *arguments)
 {
+    (void)arguments;
+
     uint32_t total = pages_total_count();
     uint32_t free  = pages_free_count();
 
     print_pages("Total: ", total);
     print_pages("Used: ", total - free);
     print_pages("Free: ", free);
+}
+
+static void uptime(const char *arguments)
+{
+    (void)arguments;
+
+    uint32_t seconds = timer_seconds();
+
+    print("Up for ");
+    print_dec(seconds / 3600);
+    print("h ");
+    print_dec(seconds / 60 % 60);
+    print("m ");
+    print_dec(seconds % 60);
+    print("s.\n");
 }
 
 /* Shows what is typed until Enter is pressed. Extra characters are ignored. */
@@ -107,14 +145,24 @@ static char *trim(char *line)
     return line;
 }
 
-static void run_command(const char *name)
+/* Splits the line after the first word: "echo hi" becomes "echo" and "hi". */
+static void run_command(char *line)
 {
+    const char *name = line;
+
     if (*name == '\0')
         return;
 
+    while (*line && *line != ' ')
+        line++;
+    if (*line == ' ')
+        *line++ = '\0';
+    while (*line == ' ')
+        line++;
+
     for (size_t i = 0; i < COMMAND_COUNT; i++) {
         if (strcmp(name, commands[i].name) == 0) {
-            commands[i].run();
+            commands[i].run(line);
             return;
         }
     }

@@ -9,6 +9,7 @@
 #include "panic.h"
 #include "pic.h"
 #include "shell.h"
+#include "timer.h"
 #include "vga.h"
 
 static void test_page_allocator(void)
@@ -65,6 +66,7 @@ void kernel_main(uint32_t magic, const struct multiboot_info *multiboot_info)
     print("Turned on paging.\n\n");
 
     pic_init();
+    timer_init();
     keyboard_init();
     __asm__ volatile("sti");
 

@@ -29,7 +29,9 @@ This opens a QEMU window. Click it and type a command:
 |---|---|
 | `help` | Lists the commands |
 | `clear` | Clears the screen |
+| `echo` | Prints the text you put after it |
 | `mem` | Shows how much RAM is in use |
+| `uptime` | Shows how long the kernel has been running |
 
 If QEMU captures your mouse, Ctrl+Option+G gives it back. Close the window to
 stop.
@@ -57,9 +59,9 @@ and linker are installed along with it.
 7. It turns on paging. Only the screen, the kernel, and free RAM stay reachable,
    and the kernel's code becomes read-only.
 8. It sets up the PIC, the chip that passes hardware interrupts to the CPU, and
-   switches on the keyboard line.
-9. The shell takes over. The CPU sleeps until a key is pressed, the keyboard
-   driver turns the key into a character, and Enter runs the command.
+   switches on the timer and the keyboard.
+9. The shell takes over. The CPU sleeps until there is something to do, the
+   keyboard driver turns each key into a character, and Enter runs the command.
 
 Any other exception prints its name, where it happened, and the error code, then
 halts. A page fault also says what the kernel was trying to do. To see one, put
@@ -90,6 +92,7 @@ The kernel can't continue. Halting the CPU.
 | `src/multiboot.h` | The data a Multiboot bootloader passes to the kernel |
 | `src/panic.c` | Stops the kernel with a message when it can't go on |
 | `src/pic.c` | Sets up hardware interrupts |
+| `src/timer.c` | Counts time, 100 ticks per second |
 | `src/keyboard.c` | PS/2 keyboard driver, US layout |
 | `src/io.h` | Reading and writing I/O ports |
 | `src/string.c` | The few standard C functions the kernel needs |
