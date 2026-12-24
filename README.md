@@ -91,12 +91,13 @@ and linker are installed along with it.
 | Arrows, Home, End, Page Up, Page Down | Move around |
 | Ctrl+S | Saves the file |
 | Ctrl+Q | Leaves, and asks first if you have changes |
-| Ctrl+F | Finds text, starting from the cursor |
+| Ctrl+F | Finds text below the cursor, and then goes on from the top |
 | Ctrl+K | Cuts a line. Press it again to add the next one |
-| Ctrl+U | Pastes the lines you cut |
+| Ctrl+U | Pastes the lines you cut, above the line you're on |
 
-It can handle files of up to 256 KB. On a Mac keyboard, Home, End, Page Up, and
-Page Down are Fn with an arrow key.
+It can handle files of up to 256 KB, and there is no undo. On a Mac keyboard,
+Home, End, Page Up, and Page Down are Fn with an arrow key, and Del is Fn with
+Delete.
 
 `files` and `edit` are ordinary programs, just like the ones you can write
 yourself. `files` doesn't know how to edit anything. It asks the kernel to run
@@ -263,7 +264,7 @@ gets caught too, instead of quietly overwriting something else.
 | `user/` | The programs that end up on the disk |
 | `user/edit.c` | The text editor |
 | `user/files.c` | The file browser |
-| `user/lib/` | What those programs have in common |
+| `user/lib/` | What the programs share, like printing and drawing |
 | `disk/` | Everything else that goes on the disk |
 | `tools/mkdisk.c` | Makes `disk.img` and keeps it up to date |
 | `linker.ld` | Where each part of the kernel goes in memory |
