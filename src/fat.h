@@ -37,9 +37,11 @@ enum fat_result fat_init(void);
  * an empty path is the main folder. Any task can use them at any time.
  */
 
-/* Calls show for everything in a folder. */
+/* Calls show for everything in a folder. It can't use the disk itself. */
 enum fat_result fat_list(const char *path,
-                         void (*show)(const struct fat_file *file));
+                         void (*show)(const struct fat_file *file,
+                                      void *context),
+                         void *context);
 
 /*
  * Reads a whole file into memory, with a 0 after it. Pass the contents to kfree

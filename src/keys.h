@@ -6,6 +6,7 @@
  * a character, like 'a' or '\n'. Control and a letter is a number below 32.
  */
 #define KEY_CONTROL(letter) ((letter) & 0x1F)
+#define KEY_ESCAPE          0x1B
 
 enum {
     KEY_UP = 0x100,     /* the ones that don't fit in a character */

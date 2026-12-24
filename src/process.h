@@ -11,8 +11,9 @@
 #define PROCESS_NAME_SIZE 128
 
 /*
- * One program can run in front, where it has the screen and the keyboard. The
- * others are in the background, with a place on the bottom line each.
+ * One program can run in front, where it has the screen and the keyboard. If it
+ * runs another one, that one is in front until it ends. The others are in the
+ * background, with a place on the bottom line each.
  */
 #define PROCESS_PLACES 4
 #define PROCESS_FRONT  (-1)
@@ -36,6 +37,7 @@ struct process_ending {
 
 /* Only for reading, outside of process.c. */
 struct process {
+    struct process       *parent;       /* the program that waits for this one */
     char                  name[PROCESS_NAME_SIZE];
     int                   place;        /* or PROCESS_FRONT */
     uint32_t              task;
@@ -44,6 +46,7 @@ struct process {
     uint32_t              stack;
     char                  line[PROCESS_PLACE_WIDTH];  /* what it's printing */
     size_t                length;
+    bool                  reads_keys;   /* and not whole lines */
     volatile bool         running;
     struct process_ending ending;       /* once it isn't running any more */
 };
@@ -52,6 +55,7 @@ enum process_error {
     PROCESS_OK,
     PROCESS_INVALID,        /* the file isn't a program */
     PROCESS_NO_MEMORY,
+    PROCESS_TOO_LATE,       /* whoever wanted this has been asked to stop */
 };
 
 void process_init(void);
@@ -68,8 +72,14 @@ void process_free(struct process *process);
 /* Makes a program end as soon as it can. */
 void process_stop(struct process *process);
 
-/* The same for the program in front, if there is one. For Ctrl+C. */
-void process_interrupt(void);
+/*
+ * For Ctrl+C: the same for the program in front, or for all that are waiting
+ * behind it too. Returns false if there isn't one.
+ */
+bool process_interrupt(bool all);
+
+/* Whether the program in front wants to know about every single key. */
+bool process_reads_keys(void);
 
 /*
  * The rest is about the program that the current task runs. It can only end
@@ -82,7 +92,12 @@ bool process_can_use(uint32_t address, uint32_t size, bool writing);
 
 void process_print(const char *text, size_t size);
 
-/* Whether keys are for the current task, which can also be the shell. */
-bool process_has_keyboard(void);
+void process_set_reads_keys(bool reads_keys);
+
+/*
+ * Whether the current task has the screen and the keyboard. That can also be
+ * the shell.
+ */
+bool process_is_in_front(void);
 
 #endif

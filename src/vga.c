@@ -1,5 +1,7 @@
 #include "vga.h"
 
+#include <stdbool.h>
+
 #include "interrupts.h"
 #include "io.h"
 
@@ -24,6 +26,10 @@ static size_t  cursor_row;
 static size_t  cursor_col;
 static uint8_t text_color;
 
+/* The text, while a program shows a picture instead. */
+static uint16_t hidden_text[PICTURE_CELLS];
+static bool     is_text_hidden;
+
 static uint16_t vga_cell(char c)
 {
     return (uint16_t)((uint8_t)c | (text_color << 8));
@@ -34,14 +40,17 @@ void set_color(enum vga_color fg, enum vga_color bg)
     text_color = (uint8_t)(fg | (bg << 4));
 }
 
-static void move_cursor(void)
+static void place_cursor(size_t position)
 {
-    uint16_t position = (uint16_t)(cursor_row * VGA_WIDTH + cursor_col);
-
     outb(CRTC_INDEX, CRTC_CURSOR_HIGH);
     outb(CRTC_DATA, (uint8_t)(position >> 8));
     outb(CRTC_INDEX, CRTC_CURSOR_LOW);
     outb(CRTC_DATA, (uint8_t)position);
+}
+
+static void move_cursor(void)
+{
+    place_cursor(cursor_row * VGA_WIDTH + cursor_col);
 }
 
 static void clear_row(size_t row)
@@ -91,6 +100,7 @@ void put_char(char c)
     /* Another task that prints in the middle of this would mix up the cursor. */
     uint32_t flags = disable_interrupts();
 
+    show_text();
     if (c == '\n') {
         new_line();
     } else if (c == '\b') {
@@ -155,6 +165,36 @@ void print_padded(const char *s, size_t width)
         put_char(s[length]);
     for (; length < width; length++)
         put_char(' ');
+}
+
+void show_picture(const uint16_t *cells, uint32_t cursor)
+{
+    uint32_t flags = disable_interrupts();
+
+    for (size_t i = 0; i < PICTURE_CELLS; i++) {
+        if (!is_text_hidden)
+            hidden_text[i] = vga[i];
+        vga[i] = cells[i];
+    }
+    is_text_hidden = true;
+
+    /* There is nothing to see behind the last row. */
+    place_cursor(cursor < PICTURE_CELLS ? cursor
+                                        : (STATUS_ROW + 1) * VGA_WIDTH);
+    restore_interrupts(flags);
+}
+
+void show_text(void)
+{
+    uint32_t flags = disable_interrupts();
+
+    if (is_text_hidden) {
+        for (size_t i = 0; i < PICTURE_CELLS; i++)
+            vga[i] = hidden_text[i];
+        is_text_hidden = false;
+        move_cursor();
+    }
+    restore_interrupts(flags);
 }
 
 static void fill_status(size_t column, size_t width, const char *text,

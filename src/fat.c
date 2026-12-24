@@ -73,18 +73,26 @@ static enum fat_result find(const char *path, struct target *target)
     return result;
 }
 
+struct listing {
+    void (*show)(const struct fat_file *file, void *context);
+    void  *context;
+};
+
 static bool show_item(const struct item *item, void *context)
 {
-    void (**show)(const struct fat_file *file) = context;
+    const struct listing *listing = context;
 
-    (*show)(&item->file);
+    listing->show(&item->file, listing->context);
     return false;
 }
 
 enum fat_result fat_list(const char *path,
-                         void (*show)(const struct fat_file *file))
+                         void (*show)(const struct fat_file *file,
+                                      void *context),
+                         void *context)
 {
-    struct target target;
+    struct listing listing = { .show = show, .context = context };
+    struct target  target;
 
     lock_take(&lock);
 
@@ -92,7 +100,8 @@ enum fat_result fat_list(const char *path,
 
     if (result == FAT_OK)
         result = target.item.file.is_folder
-                     ? folder_walk(target.item.entry.cluster, show_item, &show)
+                     ? folder_walk(target.item.entry.cluster, show_item,
+                                   &listing)
                      : FAT_IS_FILE;
     lock_release(&lock);
     return result;

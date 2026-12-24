@@ -102,21 +102,30 @@ static void enter(void)
     enter_user_mode(process->start, process->stack);
 }
 
-static bool start_task(struct process *process)
+static enum process_error start_task(struct process *process)
 {
+    /* With interrupts on, Ctrl+C could still end up at the program before. */
     uint32_t flags = disable_interrupts();
+
+    if (task_should_stop()) {
+        restore_interrupts(flags);
+        return PROCESS_TOO_LATE;
+    }
 
     process->task = task_create_for(process, process->name, enter);
     if (process->task) {
         process->running = true;
-        if (process->place == PROCESS_FRONT)
-            front = process;
-        else
+        if (process->place == PROCESS_FRONT) {
+            process->parent = front;
+            front           = process;
+            show_text();
+        } else {
             show(process, "running");
+        }
     }
 
     restore_interrupts(flags);
-    return process->task != 0;
+    return process->task ? PROCESS_OK : PROCESS_NO_MEMORY;
 }
 
 enum process_error process_start(const char *name, const char *arguments,
@@ -136,8 +145,8 @@ enum process_error process_start(const char *name, const char *arguments,
 
     enum process_error error = load(process, arguments, file, size);
 
-    if (error == PROCESS_OK && !start_task(process))
-        error = PROCESS_NO_MEMORY;
+    if (error == PROCESS_OK)
+        error = start_task(process);
     if (error != PROCESS_OK) {
         window_destroy(window);
         kfree(process);
@@ -170,10 +179,17 @@ void process_stop(struct process *process)
     task_ask_to_stop(process->task);
 }
 
-void process_interrupt(void)
+bool process_interrupt(bool all)
 {
-    if (front)
-        process_stop(front);
+    for (struct process *process = front; process;
+         process = all ? process->parent : NULL)
+        process_stop(process);
+    return front != NULL;
+}
+
+bool process_reads_keys(void)
+{
+    return front && front->reads_keys;
 }
 
 void process_end(struct process_ending ending)
@@ -189,8 +205,10 @@ void process_end(struct process_ending ending)
 
     /* Whoever waits for this may free the process as soon as we're gone. */
     disable_interrupts();
-    if (front == process)
-        front = NULL;
+    if (front == process) {
+        front = process->parent;
+        show_text();
+    }
     process->ending  = ending;
     process->running = false;
     task_notify(process);
@@ -228,7 +246,12 @@ void process_print(const char *text, size_t size)
             print_in_background(process, text[i]);
 }
 
-bool process_has_keyboard(void)
+void process_set_reads_keys(bool reads_keys)
+{
+    task_process()->reads_keys = reads_keys;
+}
+
+bool process_is_in_front(void)
 {
     return task_process() == front;
 }

@@ -31,6 +31,17 @@ void finish_line(void);
 void print_padded(const char *s, size_t width);
 
 /*
+ * A program can draw on everything but the bottom line. What was there before
+ * is kept, and comes back with show_text or as soon as anything is printed.
+ * Each cell has its character in the low byte and its color in the high one. A
+ * cursor of PICTURE_CELLS or more is invisible.
+ */
+#define PICTURE_CELLS (VGA_WIDTH * 24)
+
+void show_picture(const uint16_t *cells, uint32_t cursor);
+void show_text(void);
+
+/*
  * The bottom line stays put when the rest scrolls or gets cleared. Everything
  * above shares one cursor and one color, and is for the shell and the program
  * in front. Whatever runs in the background should stick to this.

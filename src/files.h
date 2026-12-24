@@ -1,6 +1,7 @@
 #ifndef FILES_H
 #define FILES_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* The commands that work with files. They get what was typed after the name. */
@@ -16,5 +17,8 @@ void files_mkdir(char *arguments);
  * NULL. Pass the result to kfree when you're done with it.
  */
 void *files_load(const char *path, uint32_t *size);
+
+/* Whether there is anything with this path on the disk. */
+bool files_exist(const char *path);
 
 #endif

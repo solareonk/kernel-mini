@@ -66,14 +66,24 @@ void *files_load(const char *path, uint32_t *size)
     return contents;
 }
 
+bool files_exist(const char *path)
+{
+    uint32_t        size;
+    enum fat_result result = fat_read(path, NULL, 0, &size);
+
+    return result != FAT_NO_DISK && result != FAT_NOT_FOUND;
+}
+
 /* If a command only needs one path, spaces are fine without quotes too. */
 static char *only_path(char *arguments)
 {
     return *arguments == '"' ? take_word(&arguments) : arguments;
 }
 
-static void show_file(const struct fat_file *file)
+static void show_file(const struct fat_file *file, void *context)
 {
+    (void)context;
+
     /* Like everywhere else, a dot in front means it's not worth showing. */
     if (file->name[0] == '.')
         return;
@@ -91,7 +101,7 @@ static void show_file(const struct fat_file *file)
 void files_ls(char *arguments)
 {
     const char     *path   = only_path(arguments);
-    enum fat_result result = fat_list(path, show_file);
+    enum fat_result result = fat_list(path, show_file, NULL);
 
     if (result != FAT_OK)
         explain(*path ? path : "The main folder", result);

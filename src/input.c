@@ -7,24 +7,25 @@ void read_line(char *line, size_t size)
 {
     size_t length = 0;
 
+    show_text();
     for (;;) {
-        char c = keyboard_read_char();
+        int key = keyboard_read_key();
 
-        if (c == '\n' || c == '\0') {
-            if (c == '\n')
-                put_char(c);
+        if (key == '\n' || key == 0) {
+            if (key == '\n')
+                put_char('\n');
             line[length] = '\0';
             return;
         }
-        if (c == '\b') {
+        if (key == '\b') {
             /* Stopping at 0 keeps what was there before from being erased. */
             if (length > 0) {
                 length--;
-                put_char(c);
+                put_char('\b');
             }
-        } else if (length < size - 1) {
-            line[length++] = c;
-            put_char(c);
+        } else if (key >= ' ' && key < 127 && length < size - 1) {
+            line[length++] = (char)key;
+            put_char((char)key);
         }
     }
 }

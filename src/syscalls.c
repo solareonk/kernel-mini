@@ -5,12 +5,15 @@
 
 #include "fat.h"
 #include "input.h"
+#include "keyboard.h"
 #include "pages.h"
 #include "process.h"
+#include "programs.h"
 #include "string.h"
 #include "syscall_numbers.h"
 #include "tasks.h"
 #include "timer.h"
+#include "vga.h"
 
 #define LINE_SIZE 128
 
@@ -46,6 +49,7 @@ static uint32_t read(uint32_t address, uint32_t size)
     size_t length = 0;
 
     check(address, size, true);
+    process_set_reads_keys(false);
     if (size == 0)
         return 0;
 
@@ -56,20 +60,35 @@ static uint32_t read(uint32_t address, uint32_t size)
     return length;
 }
 
-#define FAILED ((uint32_t)-1)
-
-/* Only the program knows how long a path is, so look at one page at a time. */
-static const char *check_path(uint32_t address)
+static uint32_t read_key(void)
 {
-    const char *path = (const char *)address;
+    process_set_reads_keys(true);
+    return (uint32_t)keyboard_read_key();
+}
+
+#define NOT_POSSIBLE ((uint32_t)-1)
+
+/* Only the program knows how long a text is, so look at one page at a time. */
+static const char *check_text(uint32_t address)
+{
+    const char *text = (const char *)address;
 
     check(address, 1, false);
-    while (*path) {
-        path++;
-        if ((uint32_t)path % PAGE_SIZE == 0)
-            check((uint32_t)path, 1, false);
+    while (*text) {
+        text++;
+        if ((uint32_t)text % PAGE_SIZE == 0)
+            check((uint32_t)text, 1, false);
     }
     return (const char *)address;
+}
+
+/* Turns what happened into the answer that the program gets. */
+static uint32_t file_answer(enum fat_result result, uint32_t size)
+{
+    if (result == FAT_NOT_FOUND || result == FAT_NO_PARENT)
+        return (uint32_t)SYSCALL_NOT_FOUND;
+    return result == FAT_OK && size <= INT32_MAX ? size
+                                                 : (uint32_t)SYSCALL_FAILED;
 }
 
 /*
@@ -78,23 +97,83 @@ static const char *check_path(uint32_t address)
  */
 static uint32_t read_file(uint32_t path, uint32_t address, uint32_t size)
 {
-    const char *name = check_path(path);
-    uint32_t    file_size;
+    const char *name      = check_text(path);
+    uint32_t    file_size = 0;
 
     if (size > 0)
         check(address, size, true);
-    if (fat_read(name, (void *)address, size, &file_size) != FAT_OK)
-        return FAILED;
-    return file_size <= INT32_MAX ? file_size : FAILED;
+
+    enum fat_result result = fat_read(name, (void *)address, size, &file_size);
+
+    return file_answer(result, file_size);
 }
 
 static uint32_t write_file(uint32_t path, uint32_t address, uint32_t size)
 {
-    const char *name = check_path(path);
+    const char *name = check_text(path);
 
     if (size > 0)
         check(address, size, false);
-    return fat_write(name, (const void *)address, size) == FAT_OK ? 0 : FAILED;
+    return file_answer(fat_write(name, (const void *)address, size), 0);
+}
+
+struct list {
+    char    *text;
+    uint32_t size;
+    uint32_t length;    /* can be more than fits */
+};
+
+static void add_char(struct list *list, char c)
+{
+    if (list->length < list->size)
+        list->text[list->length] = c;
+    list->length++;
+}
+
+static void add_file(const struct fat_file *file, void *context)
+{
+    struct list *list = context;
+
+    if (strcmp(file->name, ".") == 0 || strcmp(file->name, "..") == 0)
+        return;
+    for (const char *c = file->name; *c; c++)
+        add_char(list, *c);
+    if (file->is_folder)
+        add_char(list, '/');
+    add_char(list, '\n');
+}
+
+static uint32_t list_files(uint32_t path, uint32_t address, uint32_t size)
+{
+    const char *name = check_text(path);
+    struct list list = { .text = (char *)address, .size = size };
+
+    if (size > 0)
+        check(address, size, true);
+
+    enum fat_result result = fat_list(name, add_file, &list);
+
+    if (size > 0)
+        list.text[list.length < size ? list.length : size - 1] = '\0';
+    return file_answer(result, list.length);
+}
+
+static uint32_t run_program(uint32_t path, uint32_t arguments)
+{
+    const char *name = check_text(path);
+    const char *text = check_text(arguments);
+
+    return process_is_in_front() ? (uint32_t)programs_run_for(name, text)
+                                 : NOT_POSSIBLE;
+}
+
+static uint32_t show_screen(uint32_t address, uint32_t cursor)
+{
+    check(address, PICTURE_CELLS * sizeof(uint16_t), false);
+    if (!process_is_in_front())
+        return NOT_POSSIBLE;
+    show_picture((const uint16_t *)address, cursor);
+    return 0;
 }
 
 static uint32_t run(uint32_t number, uint32_t a, uint32_t b, uint32_t c)
@@ -120,9 +199,17 @@ static uint32_t run(uint32_t number, uint32_t a, uint32_t b, uint32_t c)
     case SYSCALL_WRITE_FILE:
         return write_file(a, b, c);
     case SYSCALL_DELETE_FILE:
-        return fat_delete(check_path(a)) == FAT_OK ? 0 : FAILED;
+        return file_answer(fat_delete(check_text(a)), 0);
+    case SYSCALL_LIST_FILES:
+        return list_files(a, b, c);
+    case SYSCALL_RUN:
+        return run_program(a, b);
+    case SYSCALL_READ_KEY:
+        return read_key();
+    case SYSCALL_SHOW_SCREEN:
+        return show_screen(a, b);
     default:
-        return FAILED;
+        return NOT_POSSIBLE;
     }
 }
 

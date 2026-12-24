@@ -11,7 +11,7 @@
 #include "string.h"
 #include "vga.h"
 
-/* Only the shell uses these. A program stays here until we've reported it. */
+/* Only the shell uses this. A program stays here until we've reported it. */
 static struct process *background[PROCESS_PLACES];
 
 /* Prints a few pieces of text as one line. */
@@ -102,6 +102,21 @@ static struct process *start(const char *name, const char *arguments, int place)
     return process;
 }
 
+int programs_run_for(const char *name, const char *arguments)
+{
+    struct process *process = start(name, arguments, PROCESS_FRONT);
+
+    if (!process)
+        return -1;
+    process_wait(process);
+
+    int code = process->ending.result == PROCESS_ENDED
+                   ? process->ending.exit_code : -1;
+
+    report(process);
+    return code;
+}
+
 void programs_run(char *arguments)
 {
     const char *name = take_word(&arguments);
@@ -111,12 +126,7 @@ void programs_run(char *arguments)
         return;
     }
 
-    struct process *process = start(name, arguments, PROCESS_FRONT);
-
-    if (process) {
-        process_wait(process);
-        report(process);
-    }
+    programs_run_for(name, arguments);
 }
 
 /* Returns the place of a program, or -1 if it isn't in the background. */
