@@ -1,9 +1,10 @@
 Welcome to the disk!
 
-This is a folder on your computer that QEMU presents as a FAT16 hard disk. Add
-a file to disk/ in the project, start the kernel again, and it shows up here.
+What you save here is still here next time. You can also add files from outside:
+put them in disk/ in the project, and start the kernel again.
 
 Try these:
   ls notes
   cat notes/programs.txt
-  run guess
+  run note todo.txt
+  start clock

@@ -1,9 +1,10 @@
 # kernel-mini
 
 A small 32-bit x86 kernel, written in C with a bit of assembly. It boots through
-Multiboot, manages its own memory, and runs several tasks at once. It also reads
-programs from a disk and runs them in user mode, so a program that crashes
-doesn't take the kernel with it. You control it all from a small shell.
+Multiboot, manages its own memory, and runs several programs from a disk at once.
+They run in user mode, so one that crashes doesn't take the kernel with it, and
+they can save files that are still there next time. You control it all from a
+small shell.
 
 I'm building it to learn how an operating system works from the very first
 instruction. It's still small enough to read in an afternoon.
@@ -33,11 +34,15 @@ This opens a QEMU window. Click it and type a command:
 | `mem` | Shows how much RAM is in use |
 | `uptime` | Shows how long the kernel has been running |
 | `tasks` | Lists what is running, and how much CPU time it used |
+| `run` | Runs a program and waits for it |
 | `start` | Starts a program in the background |
-| `stop` | Stops a program |
+| `stop` | Stops a program in the background |
 | `ls` | Lists the files in a folder |
 | `cat` | Shows a text file |
-| `run` | Runs a program from the disk |
+| `write` | Saves a line of text to a file |
+| `cp` | Copies a file |
+| `rm` | Removes a file or an empty folder |
+| `mkdir` | Makes a folder |
 | `reboot` | Restarts the computer |
 | `shutdown` | Turns the computer off |
 
@@ -45,14 +50,22 @@ The programs on the disk are the ones to try first:
 
 - `run hello Ada` says hello to Ada.
 - `run guess` is a guessing game.
-- `run count` counts until you press Ctrl+C, which works for every program.
+- `run note todo.txt` lets you write a few lines and saves them. Run it again to
+  add more.
 - `run crash` breaks the rules in a few different ways. The kernel stops it each
   time, tells you what it tried to do, and carries on.
 
-Two more are built into the kernel, and `start` runs those in the background.
-`clock` shows the uptime on the bottom line of the screen. `primes` looks for
-prime numbers and never takes a break, which is a good way to see that the shell
-still gets its turn. `stop primes` ends it.
+Ctrl+C ends the program you're running.
+
+With `start` instead of `run`, you get the prompt back right away. Up to four
+programs fit in the background, and the bottom line of the screen shows the last
+thing each of them said. `start clock` and `start primes` are good ones for that.
+`primes` never takes a break, and you can still type while it's busy. To end it,
+type `stop primes`. If a program ends or crashes by itself, you'll hear about it
+before the next prompt.
+
+Names with spaces need quotes when something else follows, as in
+`write "shopping list.txt" milk and eggs`.
 
 If QEMU captures your mouse, Ctrl+Option+G gives it back. `shutdown` also closes
 the window. It only works in QEMU for now, so on a real PC the kernel stops and
@@ -66,12 +79,28 @@ and linker are installed along with it.
 
 ## The disk
 
-QEMU presents a folder on your computer as a hard disk. Put a file in `disk/`,
-run `make run` again, and `ls` will show it. The kernel can read files but not
-write them, and it can't damage the ones in the folder.
+The kernel's hard disk is the file `disk.img`. `make run` creates it the first
+time, and puts everything from `disk/` and all the programs on it. What you save
+in the kernel stays there, even if you run `make clean`.
 
-It understands FAT16, with long file names and folders. If you attach a disk
-image of your own, it has to be the first IDE drive.
+If you change something in `disk/` or in a program, the next `make run` updates it
+on the disk. Files that you changed from inside the kernel are left alone, but a
+file from `disk/` that you removed there comes back. To start over, delete
+`disk.img`.
+
+It's an ordinary FAT16 disk with long file names and folders, so other systems can
+read it too. On macOS, this opens it in Finder. Shut the kernel down first:
+
+```bash
+open -a DiskImageMounter disk.img
+```
+
+The kernel writes a file's new contents to a free part of the disk before it lets
+go of the old ones. If the power goes out halfway, you still have the old file.
+
+Two things to know: the kernel has no idea what day it is, so everything it saves
+is dated January 1, 1980. And the main folder has room for 512 entries, where a
+long name takes up a few, so use folders if you have a lot of files.
 
 ## Writing a program
 
@@ -91,15 +120,18 @@ int main(const char *arguments)
 ```
 
 Save it as `user/repeat.c`, start the kernel again, and try `run repeat after me`.
-Everything a program can use is in `user/lib/lib.h`. There isn't much of it yet:
-printing, reading a line, sleeping, and checking the time.
+Everything a program can use is in `user/lib/lib.h`: printing, reading a line,
+sleeping, checking the time, and reading, writing, and deleting files.
+`user/note.c` is a short example that does most of that.
 
 A program runs in ring 3, the CPU's least trusted mode. It sees its own 4 MB of
 memory and nothing else. It can't use I/O ports or switch off interrupts, so for
 anything outside its own memory it has to ask the kernel with a system call,
 which is interrupt `0x80`. The kernel checks every address it gets that way.
 
-One program runs at a time, and the shell waits for it. Floating-point numbers
+All programs use the same addresses, but each has its own memory behind them. The
+kernel switches that along with the task, so they can't see each other. Only the
+program you started with `run` can read what you type. Floating-point numbers
 don't work yet.
 
 ## How it boots
@@ -134,8 +166,8 @@ or sleeps is skipped until it's ready again.
 
 ## When something goes wrong
 
-An exception in a program from the disk ends that program, and the shell comes
-back. `run crash null` shows what that looks like:
+An exception in a program ends that program, and everything else keeps going.
+`run crash null` shows what that looks like:
 
 ```text
 CPU exception 14: Page fault in task crash
@@ -150,16 +182,13 @@ kernel prints the same report and halts. To see that, put
 
 ```text
 CPU exception 14: Page fault
-EIP 0x00101F31, error code 0x00000002
+EIP 0x00103CE1, error code 0x00000002
 Tried to write to 0x00000000, which isn't mapped. Probably a null pointer.
 The kernel can't continue. Halting the CPU.
 ```
 
 Every stack has unmapped memory below it, so a function that calls itself forever
 gets caught too, instead of quietly overwriting something else.
-
-`clock`, `primes`, and the shell are part of the kernel, so a crash in one of
-those still stops everything.
 
 ## Files
 
@@ -169,14 +198,18 @@ those still stops everything.
 | `src/kernel.c` | `kernel_main`, where the C code starts |
 | `src/shell.c` | The prompt and its commands |
 | `src/input.c` | Lets you type and edit a line |
-| `src/programs.c` | The programs that are built into the kernel |
-| `src/process.c` | Runs a program from the disk and cleans up after it |
+| `src/files.c` | The commands that work with files |
+| `src/programs.c` | The commands that run, start, and stop programs |
+| `src/process.c` | Runs the programs and cleans up after them |
 | `src/elf.c` | Loads a program from its file into memory |
 | `src/window.c` | The 4 MB of memory that a program gets |
 | `src/user_mode.S` | The jump from the kernel into a program |
 | `src/syscalls.c` | Does what programs ask the kernel for |
-| `src/fat.c` | Finds and reads files on a FAT16 disk |
-| `src/disk.c` | Reads sectors from an IDE disk |
+| `src/fat.c` | Finds, reads, and writes files on a FAT16 disk |
+| `src/folder.c` | What is in a folder on that disk, with long and short names |
+| `src/volume.c` | Which parts of the disk belong to which file |
+| `src/disk.c` | Reads and writes sectors on an IDE disk |
+| `src/lock.c` | Makes tasks take turns with something, like the disk |
 | `src/tasks.c` | Creates tasks and decides whose turn it is |
 | `src/switch.S` | Switches from one task's stack to another's |
 | `src/vga.c` | Printing to the screen and moving the cursor |
@@ -200,10 +233,11 @@ those still stops everything.
 | `user/` | The programs that end up on the disk |
 | `user/lib/` | What those programs have in common |
 | `disk/` | Everything else that goes on the disk |
+| `tools/mkdisk.c` | Makes `disk.img` and keeps it up to date |
 | `linker.ld` | Where each part of the kernel goes in memory |
 | `Makefile` | Build and run commands |
 
 ## What's next
 
-- Several programs from the disk at the same time
-- Writing files, and letting programs open them
+- Programs that talk to each other, or start other programs
+- Finding out what hardware there is, so that it can run on a real PC

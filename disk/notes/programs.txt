@@ -2,5 +2,11 @@ Programs live on the disk too. Their source code is in user/.
 
   hello   Says hello. Give it a name: run hello Ada
   guess   A guessing game
+  note    Adds lines to a file: run note todo.txt
   count   Counts until you press Ctrl+C
   crash   Breaks the rules on purpose, and gets stopped
+
+These two are at their best in the background:
+
+  clock   Shows how long the kernel has been running: start clock
+  primes  Looks for prime numbers without a break: start primes
