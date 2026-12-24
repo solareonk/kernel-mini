@@ -8,13 +8,14 @@ _Noreturn void _start(const char *arguments)
     exit(main(arguments));
 }
 
-uint32_t system_call(uint32_t number, uint32_t a, uint32_t b)
+uint32_t system_call(uint32_t number, uint32_t a, uint32_t b, uint32_t c)
 {
     uint32_t result;
 
     __asm__ volatile("int %1"
                      : "=a"(result)
-                     : "i"(SYSCALL_VECTOR), "a"(number), "b"(a), "c"(b)
+                     : "i"(SYSCALL_VECTOR), "a"(number), "b"(a), "c"(b),
+                       "d"(c)
                      : "memory");
     return result;
 }
@@ -25,7 +26,7 @@ void print(const char *text)
 
     while (text[length])
         length++;
-    system_call(SYSCALL_WRITE, (uint32_t)text, length);
+    system_call(SYSCALL_WRITE, (uint32_t)text, length, 0);
 }
 
 void print_number(int number)
@@ -47,23 +48,40 @@ void print_number(int number)
 
 size_t read_line(char *line, size_t size)
 {
-    return system_call(SYSCALL_READ_LINE, (uint32_t)line, size);
+    return system_call(SYSCALL_READ_LINE, (uint32_t)line, size, 0);
 }
 
 void sleep(uint32_t milliseconds)
 {
-    system_call(SYSCALL_SLEEP, milliseconds, 0);
+    system_call(SYSCALL_SLEEP, milliseconds, 0, 0);
 }
 
 uint32_t uptime(void)
 {
-    return system_call(SYSCALL_UPTIME, 0, 0);
+    return system_call(SYSCALL_UPTIME, 0, 0, 0);
 }
 
 void exit(int code)
 {
-    system_call(SYSCALL_EXIT, (uint32_t)code, 0);
+    system_call(SYSCALL_EXIT, (uint32_t)code, 0, 0);
     __builtin_unreachable();
+}
+
+int read_file(const char *path, void *to, size_t size)
+{
+    return (int)system_call(SYSCALL_READ_FILE, (uint32_t)path, (uint32_t)to,
+                            size);
+}
+
+int write_file(const char *path, const void *data, size_t size)
+{
+    return (int)system_call(SYSCALL_WRITE_FILE, (uint32_t)path, (uint32_t)data,
+                            size);
+}
+
+int delete_file(const char *path)
+{
+    return (int)system_call(SYSCALL_DELETE_FILE, (uint32_t)path, 0, 0);
 }
 
 int strcmp(const char *a, const char *b)

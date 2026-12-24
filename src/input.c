@@ -28,3 +28,25 @@ void read_line(char *line, size_t size)
         }
     }
 }
+
+char *take_word(char **line)
+{
+    char *c   = *line;
+    char  end = ' ';
+
+    while (*c == ' ')
+        c++;
+    if (*c == '"')
+        end = *c++;
+
+    char *word = c;
+
+    while (*c && *c != end)
+        c++;
+    if (*c)
+        *c++ = '\0';
+    while (*c == ' ')
+        c++;
+    *line = c;
+    return word;
+}

@@ -4,6 +4,7 @@
 
 #include "disk.h"
 #include "heap.h"
+#include "lock.h"
 #include "string.h"
 
 /*
@@ -94,6 +95,9 @@ struct long_name {
     int     missing;            /* pieces, or -1 if this isn't a valid name */
     uint8_t checksum;
 };
+
+/* Whoever has this is the only one who uses the disk. */
+static struct lock lock;
 
 static bool     ready;
 static uint32_t sectors_per_cluster;
@@ -373,7 +377,7 @@ static bool compare(const struct fat_file *file, void *context)
     return true;
 }
 
-enum fat_result fat_find(const char *path, struct fat_file *file)
+static enum fat_result find(const char *path, struct fat_file *file)
 {
     if (!ready)
         return FAT_NO_DISK;
@@ -411,12 +415,20 @@ static bool show_file(const struct fat_file *file, void *context)
     return false;
 }
 
-enum fat_result fat_list(const struct fat_file *folder,
+enum fat_result fat_list(const char *path,
                          void (*show)(const struct fat_file *file))
 {
-    if (!ready)
-        return FAT_NO_DISK;
-    return walk_folder(folder, show_file, &show);
+    struct fat_file folder;
+
+    lock_take(&lock);
+
+    enum fat_result result = find(path, &folder);
+
+    if (result == FAT_OK)
+        result = folder.is_folder ? walk_folder(&folder, show_file, &show)
+                                  : FAT_IS_FILE;
+    lock_release(&lock);
+    return result;
 }
 
 static bool read_contents(const struct fat_file *file, uint8_t *to)
@@ -450,22 +462,38 @@ static bool read_contents(const struct fat_file *file, uint8_t *to)
     return true;
 }
 
-enum fat_result fat_read(const struct fat_file *file, void **contents)
+static enum fat_result load(const char *path, void **contents, uint32_t *size)
 {
-    if (!ready)
-        return FAT_NO_DISK;
+    struct fat_file file;
+    enum fat_result result = find(path, &file);
+
+    if (result != FAT_OK)
+        return result;
+    if (file.is_folder)
+        return FAT_IS_FOLDER;
 
     /* With the largest possible size, adding 1 would give 0. */
-    uint8_t *buffer = file->size < UINT32_MAX ? kmalloc(file->size + 1) : NULL;
+    uint8_t *buffer = file.size < UINT32_MAX ? kmalloc(file.size + 1) : NULL;
 
     if (!buffer)
         return FAT_NO_MEMORY;
-    if (!read_contents(file, buffer)) {
+    if (!read_contents(&file, buffer)) {
         kfree(buffer);
         return FAT_DAMAGED;
     }
 
-    buffer[file->size] = '\0';
+    buffer[file.size] = '\0';
     *contents = buffer;
+    *size     = file.size;
     return FAT_OK;
+}
+
+enum fat_result fat_load(const char *path, void **contents, uint32_t *size)
+{
+    lock_take(&lock);
+
+    enum fat_result result = load(path, contents, size);
+
+    lock_release(&lock);
+    return result;
 }

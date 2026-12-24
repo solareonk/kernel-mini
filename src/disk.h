@@ -13,7 +13,7 @@ uint32_t disk_sector_count(void);
 
 /*
  * Reads whole sectors. Returns false if they don't exist or can't be read.
- * There is no locking, so only one task should use the disk: the shell.
+ * Only one task at a time may use the disk, and fat.c takes care of that.
  */
 bool disk_read(uint32_t sector, uint32_t count, void *buffer);
 

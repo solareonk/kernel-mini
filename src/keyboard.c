@@ -140,7 +140,7 @@ char keyboard_read_char(void)
     uint32_t flags = disable_interrupts();
 
     while (head == tail && !task_should_stop())
-        task_wait(KEY_TYPED);
+        task_wait_or_stop(KEY_TYPED);
 
     char c = '\0';
 

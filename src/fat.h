@@ -12,6 +12,8 @@ enum fat_result {
     FAT_NO_DISK,
     FAT_NOT_FAT16,
     FAT_NOT_FOUND,
+    FAT_IS_FOLDER,
+    FAT_IS_FILE,
     FAT_DAMAGED,        /* or the disk itself doesn't respond */
     FAT_NO_MEMORY,
 };
@@ -27,19 +29,18 @@ struct fat_file {
 enum fat_result fat_init(void);
 
 /*
- * Finds a file or folder by its path, like "notes/todo.txt". Capitals don't
- * matter. An empty path is the main folder.
+ * All of these take a path, like "notes/todo.txt". Capitals don't matter, and
+ * an empty path is the main folder. Any task can use them at any time.
  */
-enum fat_result fat_find(const char *path, struct fat_file *file);
 
 /* Calls show for everything in a folder. */
-enum fat_result fat_list(const struct fat_file *folder,
+enum fat_result fat_list(const char *path,
                          void (*show)(const struct fat_file *file));
 
 /*
- * Reads a whole file into memory, with a 0 after it. Pass the result to kfree
- * when you're done with it.
+ * Reads a whole file into memory, with a 0 after it. Pass the contents to kfree
+ * when you're done with them.
  */
-enum fat_result fat_read(const struct fat_file *file, void **contents);
+enum fat_result fat_load(const char *path, void **contents, uint32_t *size);
 
 #endif

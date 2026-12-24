@@ -71,7 +71,7 @@ static uint32_t run(uint32_t number, uint32_t a, uint32_t b)
     case SYSCALL_READ_LINE:
         return read(a, b);
     case SYSCALL_SLEEP:
-        task_sleep(a);
+        task_sleep_or_stop(a);
         return 0;
     case SYSCALL_UPTIME:
         return timer_ticks() * MS_PER_TICK;

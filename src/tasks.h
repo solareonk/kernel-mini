@@ -28,8 +28,8 @@ bool task_exists(uint32_t id);
 _Noreturn void task_exit(void);
 
 /*
- * A gentler way to end a task: it has to notice by itself. Waiting and sleeping
- * end early after this, so check task_should_stop when they return.
+ * A gentler way to end a task: it has to notice by itself. The functions below
+ * that end in _or_stop return early after this, so check task_should_stop.
  */
 void task_ask_to_stop(uint32_t id);
 bool task_should_stop(void);
@@ -39,6 +39,7 @@ void task_set_window(const uint32_t *window);
 
 /* Lets other tasks run for at least this long. */
 void task_sleep(uint32_t milliseconds);
+void task_sleep_or_stop(uint32_t milliseconds);
 
 /*
  * Waits until something calls task_notify with the same address. Turn
@@ -46,6 +47,7 @@ void task_sleep(uint32_t milliseconds);
  * when this returns.
  */
 void task_wait(const void *event);
+void task_wait_or_stop(const void *event);
 void task_notify(const void *event);
 
 /* For the interrupt handler: counts time, and moves on to the next task. */

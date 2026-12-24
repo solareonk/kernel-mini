@@ -31,6 +31,7 @@ struct task {
     const void     *event;          /* what it needs to hear about, if WAITING */
     uint32_t        cpu_ticks;
     bool            should_stop;
+    bool            wakes_to_stop;  /* it's fine to end this wait early */
     const uint32_t *window;         /* NULL unless it runs a program */
     uint32_t       *stack_pointer;  /* where it left off, if it isn't running */
 };
@@ -216,7 +217,8 @@ void task_ask_to_stop(uint32_t id)
 
     if (task) {
         task->should_stop = true;
-        task->state       = READY;
+        if (task->wakes_to_stop)
+            task->state = READY;
     }
     restore_interrupts(flags);
 }
@@ -247,31 +249,48 @@ void task_exit(void)
 }
 
 /* Someone has to be ready at all times, and that's what the idle task is for. */
-static void stop_running(enum task_state state)
+static void stop_running(enum task_state state, bool or_stop)
 {
     if (current == &idle)
         panic("The idle task can't wait.");
-    if (current->should_stop)
+    if (or_stop && current->should_stop)
         return;
-    current->state = state;
+    current->wakes_to_stop = or_stop;
+    current->state         = state;
     task_switch();
 }
 
-void task_sleep(uint32_t milliseconds)
+static void sleep(uint32_t milliseconds, bool or_stop)
 {
     uint32_t flags = disable_interrupts();
 
     /* One extra, because part of the current tick is already over. */
     current->wake_at = timer_ticks() + milliseconds / MS_PER_TICK +
                        (milliseconds % MS_PER_TICK != 0) + 1;
-    stop_running(SLEEPING);
+    stop_running(SLEEPING, or_stop);
     restore_interrupts(flags);
+}
+
+void task_sleep(uint32_t milliseconds)
+{
+    sleep(milliseconds, false);
+}
+
+void task_sleep_or_stop(uint32_t milliseconds)
+{
+    sleep(milliseconds, true);
 }
 
 void task_wait(const void *event)
 {
     current->event = event;
-    stop_running(WAITING);
+    stop_running(WAITING, false);
+}
+
+void task_wait_or_stop(const void *event)
+{
+    current->event = event;
+    stop_running(WAITING, true);
 }
 
 void task_notify(const void *event)
