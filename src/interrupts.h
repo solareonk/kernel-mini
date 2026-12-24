@@ -1,9 +1,16 @@
 #ifndef INTERRUPTS_H
 #define INTERRUPTS_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define EXCEPTION_COUNT 32
+
+#define BREAKPOINT   3
+#define DOUBLE_FAULT 8
+#define PAGE_FAULT   14
+
+#define EFLAGS_INTERRUPTS 0x200
 
 /* What the stack holds in interrupt_entry.S, lowest address first. */
 struct interrupt_frame {
@@ -13,5 +20,32 @@ struct interrupt_frame {
 };
 
 void handle_exception(const struct interrupt_frame *frame);
+
+/* Prints what happened and where. */
+void report_exception(uint32_t vector, uint32_t eip, uint32_t error_code);
+
+/* The address that caused the last page fault. */
+uint32_t page_fault_address(void);
+
+/* Whether this is in the unmapped gap that the current stack grows towards. */
+bool is_past_stack(uint32_t address);
+
+/*
+ * Keeps interrupts away from data that they or another task could be using.
+ * Restoring puts things back as they were, so these pairs can be nested.
+ */
+static inline uint32_t disable_interrupts(void)
+{
+    uint32_t flags;
+
+    __asm__ volatile("pushf; pop %0; cli" : "=r"(flags) : : "memory");
+    return flags;
+}
+
+static inline void restore_interrupts(uint32_t flags)
+{
+    if (flags & EFLAGS_INTERRUPTS)
+        __asm__ volatile("sti" : : : "memory");
+}
 
 #endif

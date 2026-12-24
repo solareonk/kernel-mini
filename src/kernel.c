@@ -1,6 +1,8 @@
 #include <stdint.h>
 
+#include "double_fault.h"
 #include "gdt.h"
+#include "heap.h"
 #include "idt.h"
 #include "keyboard.h"
 #include "multiboot.h"
@@ -26,6 +28,24 @@ static void test_page_allocator(void)
     print("Allocated page ");
     print_hex((uint32_t)page);
     print(", wrote to it, and freed it.\n");
+}
+
+static void test_heap(void)
+{
+    volatile char *bytes = kmalloc(100);
+
+    if (!bytes)
+        panic("There is no memory for the heap.");
+    for (int i = 0; i < 100; i++)
+        bytes[i] = (char)i;
+    for (int i = 0; i < 100; i++)
+        if (bytes[i] != (char)i)
+            panic("The heap doesn't keep what is written to it.");
+    kfree((void *)bytes);
+
+    print("Allocated 100 bytes at ");
+    print_hex((uint32_t)bytes);
+    print(", wrote to them, and freed them.\n");
 }
 
 /* Called from boot.S, which halts the CPU once this returns. */
@@ -63,7 +83,9 @@ void kernel_main(uint32_t magic, const struct multiboot_info *multiboot_info)
     print(" MB).\n");
     test_page_allocator();
     paging_init();
-    print("Turned on paging.\n\n");
+    double_fault_init();
+    print("Turned on paging.\n");
+    test_heap();
 
     pic_init();
     timer_init();

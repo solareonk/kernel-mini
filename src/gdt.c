@@ -1,7 +1,5 @@
 #include "gdt.h"
 
-#include <stdint.h>
-
 /*
  * The Global Descriptor Table tells the CPU which memory segments exist. We
  * don't want segmentation, so both segments start at 0 and cover all 4 GB.
@@ -11,7 +9,10 @@ static uint64_t gdt[] = {
     0,                      /* the CPU requires an empty first entry */
     0x00CF9A000000FFFF,     /* kernel code: ring 0, readable, 32-bit */
     0x00CF92000000FFFF,     /* kernel data: ring 0, writable, 32-bit */
+    0, 0,                   /* for gdt_set_tss */
 };
+
+#define TSS_PRESENT 0x89ull     /* ring 0, 32-bit, not in use yet */
 
 struct gdt_pointer {
     uint16_t limit;
@@ -41,4 +42,14 @@ void gdt_init(void)
         :
         : "m"(pointer), "i"(KERNEL_CODE_SELECTOR), "r"(KERNEL_DATA_SELECTOR)
         : "memory");
+}
+
+/* The CPU wants the address and the size cut up like this. */
+void gdt_set_tss(uint16_t selector, uint32_t address, uint32_t size)
+{
+    gdt[selector / sizeof(gdt[0])] =
+        (uint64_t)(address >> 24) << 56 |
+        TSS_PRESENT << 40 |
+        (uint64_t)(address & 0xFFFFFF) << 16 |
+        (size - 1);
 }

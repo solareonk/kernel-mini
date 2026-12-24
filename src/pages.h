@@ -7,7 +7,9 @@
 #include "multiboot.h"
 
 #define PAGE_SIZE 4096u
-#define MAX_PAGES (1u << 20)    /* 4 GB, all that a 32-bit address can reach */
+
+/* 3 GB. The addresses above that are for things mapped later on. */
+#define MAX_PAGES 0xC0000u
 
 /*
  * Finds out which RAM is free. Call this once, before anything else here. The

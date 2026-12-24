@@ -3,9 +3,6 @@
 #include "panic.h"
 #include "vga.h"
 
-#define BREAKPOINT 3
-#define PAGE_FAULT 14
-
 /* Bits in the error code of a page fault. */
 #define FAULT_PAGE_PRESENT 0x1
 #define FAULT_WRITE        0x2
@@ -33,12 +30,26 @@ static const char *const names[EXCEPTION_COUNT] = {
     [21] = "Control protection exception",
 };
 
-static void explain_page_fault(const struct interrupt_frame *frame)
+/* From boot.S. This page is never mapped. */
+extern const char boot_stack_guard[];
+
+uint32_t page_fault_address(void)
 {
     uint32_t address;
 
-    /* The CPU leaves the address that couldn't be used in CR2. */
+    /* The CPU leaves it in CR2. */
     __asm__ volatile("mov %%cr2, %0" : "=r"(address));
+    return address;
+}
+
+bool is_past_stack(uint32_t address)
+{
+    return address - (uint32_t)boot_stack_guard < PAGE_SIZE;
+}
+
+static void explain_page_fault(const struct interrupt_frame *frame)
+{
+    uint32_t address = page_fault_address();
 
     if (frame->error_code & FAULT_WRITE)
         print("Tried to write to ");
@@ -56,6 +67,24 @@ static void explain_page_fault(const struct interrupt_frame *frame)
     /* Page 0 is never mapped. A struct field at NULL is a bit above 0. */
     if (address < PAGE_SIZE)
         print(" Probably a null pointer.");
+    if (is_past_stack(address))
+        print(" Ran out of stack space.");
+    print("\n");
+}
+
+void report_exception(uint32_t vector, uint32_t eip, uint32_t error_code)
+{
+    const char *name = names[vector];
+
+    set_color(VGA_LIGHT_RED, VGA_BLACK);
+    print("\nCPU exception ");
+    print_dec(vector);
+    print(": ");
+    print(name ? name : "Reserved");
+    print("\nEIP ");
+    print_hex(eip);
+    print(", error code ");
+    print_hex(error_code);
     print("\n");
 }
 
@@ -68,18 +97,7 @@ void handle_exception(const struct interrupt_frame *frame)
         return;
     }
 
-    const char *name = names[frame->vector];
-
-    set_color(VGA_LIGHT_RED, VGA_BLACK);
-    print("\nCPU exception ");
-    print_dec(frame->vector);
-    print(": ");
-    print(name ? name : "Reserved");
-    print("\nEIP ");
-    print_hex(frame->eip);
-    print(", error code ");
-    print_hex(frame->error_code);
-    print("\n");
+    report_exception(frame->vector, frame->eip, frame->error_code);
     if (frame->vector == PAGE_FAULT)
         explain_page_fault(frame);
     stop_kernel();

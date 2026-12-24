@@ -1,7 +1,5 @@
 #include "idt.h"
 
-#include <stdint.h>
-
 #include "gdt.h"
 #include "interrupts.h"
 #include "pic.h"
@@ -11,6 +9,9 @@
 
 /* Present, ring 0, 32-bit interrupt gate. */
 #define GATE_FLAGS 0x8E
+
+/* Present, ring 0, task gate. */
+#define TASK_GATE_FLAGS 0x85
 
 /* One entry per interrupt number. The handler address is split in two. */
 struct idt_entry {
@@ -39,6 +40,14 @@ static void set_gate(int vector, uint32_t handler)
         .selector    = KERNEL_CODE_SELECTOR,
         .flags       = GATE_FLAGS,
         .offset_high = handler >> 16,
+    };
+}
+
+void idt_set_task_gate(int vector, uint16_t selector)
+{
+    idt[vector] = (struct idt_entry){
+        .selector = selector,
+        .flags    = TASK_GATE_FLAGS,
     };
 }
 

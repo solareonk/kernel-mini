@@ -15,9 +15,15 @@
 .long MB_FLAGS
 .long MB_CHECKSUM
 
-/* Multiboot doesn't give us a stack, so reserve 16 KB of our own. */
+/*
+ * Multiboot doesn't give us a stack, so reserve 16 KB of our own. paging.c
+ * leaves the page below it unmapped, to notice when the stack gets too big.
+ */
 .section .bss
-.align 16
+.align 4096
+.global boot_stack_guard
+boot_stack_guard:
+.skip 4096
 stack_bottom:
 .skip 16384
 stack_top:

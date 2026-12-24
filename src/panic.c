@@ -4,6 +4,7 @@
 
 void panic(const char *reason)
 {
+    __asm__ volatile("cli");
     set_color(VGA_LIGHT_RED, VGA_BLACK);
     print("\n");
     print(reason);

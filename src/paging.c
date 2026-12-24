@@ -1,7 +1,5 @@
 #include "paging.h"
 
-#include <stdint.h>
-
 #include "pages.h"
 #include "panic.h"
 #include "string.h"
@@ -27,12 +25,16 @@ extern const char kernel_start[];
 extern const char kernel_writable_start[];
 extern const char kernel_end[];
 
+/* From boot.S. */
+extern const char boot_stack_guard[];
+
 /* Starts out as all zeroes, so nothing is mapped yet. */
 static uint32_t directory[ENTRIES] __attribute__((aligned(PAGE_SIZE)));
 
-static void map_page(uint32_t address, uint32_t access);
+static void map_page(uint32_t address, uint32_t page, uint32_t access);
 
-static uint32_t *table_for(uint32_t address)
+/* Finds the table entry for an address, and adds the table if needed. */
+static uint32_t *entry_for(uint32_t address)
 {
     uint32_t *entry = &directory[address >> 22];
 
@@ -45,35 +47,37 @@ static uint32_t *table_for(uint32_t address)
         *entry = (uint32_t)table | PRESENT | WRITABLE;
 
         /* It isn't a free page anymore, so paging_init won't map it for us. */
-        map_page((uint32_t)table, WRITABLE);
+        map_page((uint32_t)table, (uint32_t)table, WRITABLE);
     }
-    return (uint32_t *)(*entry & ~(PAGE_SIZE - 1));
+
+    uint32_t *table = (uint32_t *)(*entry & ~(PAGE_SIZE - 1));
+
+    return &table[(address / PAGE_SIZE) % ENTRIES];
 }
 
-/* Makes the page reachable at the address it already has. */
-static void map_page(uint32_t address, uint32_t access)
+static void map_page(uint32_t address, uint32_t page, uint32_t access)
 {
-    uint32_t index = (address / PAGE_SIZE) % ENTRIES;
-
-    table_for(address)[index] = address | access | PRESENT;
+    *entry_for(address) = page | access | PRESENT;
 }
 
+/* Makes RAM reachable at the address it already has. */
 static void map_range(const char *start, const char *end, uint32_t access)
 {
     for (uint32_t address = (uint32_t)start; address < (uint32_t)end;
          address += PAGE_SIZE)
-        map_page(address, access);
+        map_page(address, address, access);
 }
 
 void paging_init(void)
 {
-    map_page(SCREEN_MEMORY, WRITABLE);
+    map_page(SCREEN_MEMORY, SCREEN_MEMORY, WRITABLE);
     map_range(kernel_start, kernel_writable_start, READONLY);
     map_range(kernel_writable_start, kernel_end, WRITABLE);
+    *entry_for((uint32_t)boot_stack_guard) = 0;
 
     for (uint32_t page = 0; page < MAX_PAGES; page++)
         if (page_is_free(page))
-            map_page(page * PAGE_SIZE, WRITABLE);
+            map_page(page * PAGE_SIZE, page * PAGE_SIZE, WRITABLE);
 
     uint32_t cr0;
 
@@ -81,4 +85,26 @@ void paging_init(void)
     __asm__ volatile("mov %%cr0, %0" : "=r"(cr0));
     cr0 |= CR0_PAGING | CR0_WRITE_PROTECT;
     __asm__ volatile("mov %0, %%cr0" : : "r"(cr0) : "memory");
+}
+
+bool paging_has_room(uint32_t pages)
+{
+    /* Each table covers ENTRIES pages, and both ends may need one more. */
+    return pages + pages / ENTRIES + 2 <= pages_free_count();
+}
+
+void paging_map(uint32_t address, void *page)
+{
+    map_page(address, (uint32_t)page, WRITABLE);
+}
+
+void *paging_unmap(uint32_t address)
+{
+    uint32_t *entry = entry_for(address);
+    uint32_t  page  = *entry & ~(PAGE_SIZE - 1);
+
+    *entry = 0;
+    /* The CPU remembers recent lookups, so tell it to forget this one. */
+    __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
+    return (void *)page;
 }

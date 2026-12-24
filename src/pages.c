@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 
+#include "interrupts.h"
 #include "panic.h"
 
 /* The linker script puts this right after everything the kernel uses. */
@@ -100,7 +101,7 @@ void pages_init(const struct multiboot_info *info)
     total_count = free_count;
 }
 
-void *page_alloc(void)
+static void *take_first_free(void)
 {
     for (uint32_t i = search_start; i < MAX_PAGES / 32; i++) {
         if (free_map[i] == 0)
@@ -117,9 +118,19 @@ void *page_alloc(void)
     return NULL;
 }
 
+void *page_alloc(void)
+{
+    uint32_t flags = disable_interrupts();
+    void    *page  = take_first_free();
+
+    restore_interrupts(flags);
+    return page;
+}
+
 void page_free(void *address)
 {
-    uint32_t page = (uint32_t)address / PAGE_SIZE;
+    uint32_t page  = (uint32_t)address / PAGE_SIZE;
+    uint32_t flags = disable_interrupts();
 
     if ((uint32_t)address % PAGE_SIZE != 0)
         panic("page_free: not the start of a page.");
@@ -131,6 +142,8 @@ void page_free(void *address)
     set_free(page);
     if (page / 32 < search_start)
         search_start = page / 32;
+
+    restore_interrupts(flags);
 }
 
 uint32_t pages_total_count(void)
