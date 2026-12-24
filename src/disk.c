@@ -60,9 +60,8 @@ static bool wait_for_data(void)
         }
 
         /*
-         * This is more than politeness. QEMU can only read the file behind the
-         * disk when we leave it some time. While the kernel starts up there are
-         * no tasks yet, and then all we can do is keep asking.
+         * Let other tasks run while the drive is busy. There are none yet when
+         * the kernel starts up, so then all we can do is keep asking.
          */
         if (task_name())
             task_sleep(1);

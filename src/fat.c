@@ -455,7 +455,8 @@ enum fat_result fat_read(const struct fat_file *file, void **contents)
     if (!ready)
         return FAT_NO_DISK;
 
-    uint8_t *buffer = kmalloc(file->size + 1);
+    /* With the largest possible size, adding 1 would give 0. */
+    uint8_t *buffer = file->size < UINT32_MAX ? kmalloc(file->size + 1) : NULL;
 
     if (!buffer)
         return FAT_NO_MEMORY;

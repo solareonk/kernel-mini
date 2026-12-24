@@ -145,8 +145,8 @@ Stopped crash. Everything else keeps running.
 ```
 
 An exception in the kernel itself is a bug, and there's no safe way to go on. The
-kernel prints the same report and halts. To see that, put `*(volatile int *)NULL = 1;` somewhere after `paging_init()`
-in `kernel_main`:
+kernel prints the same report and halts. To see that, put
+`*(volatile int *)NULL = 1;` somewhere after `paging_init()` in `kernel_main`:
 
 ```text
 CPU exception 14: Page fault

@@ -251,8 +251,8 @@ static void show_result(const char *name, enum process_result result,
     case PROCESS_ENDED:
         if (exit_code != 0) {
             print(name);
-            print(" ended with code ");
-            print_dec((uint32_t)exit_code);
+            print(exit_code < 0 ? " ended with code -" : " ended with code ");
+            print_dec(exit_code < 0 ? -(uint32_t)exit_code : (uint32_t)exit_code);
             print(".\n");
         }
         break;
