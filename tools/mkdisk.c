@@ -88,12 +88,12 @@ void kfree(void *address)
 /* Nobody else is here. */
 void lock_take(struct lock *lock)
 {
-    lock->taken = true;
+    (void)lock;
 }
 
 void lock_release(struct lock *lock)
 {
-    lock->taken = false;
+    (void)lock;
 }
 
 static void put_16(uint8_t *to, uint32_t value)
