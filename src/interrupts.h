@@ -1,7 +1,6 @@
 #ifndef INTERRUPTS_H
 #define INTERRUPTS_H
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #define EXCEPTION_COUNT 32
@@ -26,9 +25,6 @@ void report_exception(uint32_t vector, uint32_t eip, uint32_t error_code);
 
 /* The address that caused the last page fault. */
 uint32_t page_fault_address(void);
-
-/* Whether this is in the unmapped gap that the current stack grows towards. */
-bool is_past_stack(uint32_t address);
 
 /*
  * Keeps interrupts away from data that they or another task could be using.

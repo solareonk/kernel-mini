@@ -8,7 +8,7 @@ void keyboard_init(void);
 /* Called on every key press and release. */
 void keyboard_interrupt(void);
 
-/* Sleeps until a key is typed. Needs interrupts to be enabled. */
+/* Lets other tasks run until a key is typed. */
 char keyboard_read_char(void);
 
 #endif

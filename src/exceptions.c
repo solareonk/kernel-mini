@@ -1,6 +1,7 @@
 #include "interrupts.h"
 #include "pages.h"
 #include "panic.h"
+#include "tasks.h"
 #include "vga.h"
 
 /* Bits in the error code of a page fault. */
@@ -30,9 +31,6 @@ static const char *const names[EXCEPTION_COUNT] = {
     [21] = "Control protection exception",
 };
 
-/* From boot.S. This page is never mapped. */
-extern const char boot_stack_guard[];
-
 uint32_t page_fault_address(void)
 {
     uint32_t address;
@@ -40,11 +38,6 @@ uint32_t page_fault_address(void)
     /* The CPU leaves it in CR2. */
     __asm__ volatile("mov %%cr2, %0" : "=r"(address));
     return address;
-}
-
-bool is_past_stack(uint32_t address)
-{
-    return address - (uint32_t)boot_stack_guard < PAGE_SIZE;
 }
 
 static void explain_page_fault(const struct interrupt_frame *frame)
@@ -81,6 +74,10 @@ void report_exception(uint32_t vector, uint32_t eip, uint32_t error_code)
     print_dec(vector);
     print(": ");
     print(name ? name : "Reserved");
+    if (task_name()) {
+        print(" in task ");
+        print(task_name());
+    }
     print("\nEIP ");
     print_hex(eip);
     print(", error code ");

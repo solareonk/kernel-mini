@@ -2,6 +2,7 @@
 
 #include "keyboard.h"
 #include "pic.h"
+#include "tasks.h"
 #include "timer.h"
 
 /* Called from interrupt_entry.S. Returning resumes the interrupted code. */
@@ -17,6 +18,7 @@ void interrupt_handler(const struct interrupt_frame *frame)
     switch (irq) {
     case TIMER_IRQ:
         timer_interrupt();
+        tasks_tick();
         break;
     case KEYBOARD_IRQ:
         keyboard_interrupt();
@@ -29,4 +31,10 @@ void interrupt_handler(const struct interrupt_frame *frame)
         return;
     }
     pic_end_of_interrupt(irq);
+
+    /*
+     * This has to come last. Other tasks may run for a while before we get
+     * back here, and they need interrupts too.
+     */
+    task_switch();
 }

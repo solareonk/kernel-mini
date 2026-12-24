@@ -4,8 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "interrupts.h"
 #include "io.h"
 #include "pic.h"
+#include "tasks.h"
 
 #define DATA_PORT   0x60
 #define STATUS_PORT 0x64
@@ -45,6 +47,9 @@ static volatile char   buffer[BUFFER_SIZE];
 static volatile size_t head;
 static volatile size_t tail;
 
+/* What a task that waits for a key is waiting for. */
+#define KEY_TYPED ((const void *)buffer)
+
 static void buffer_put(char c)
 {
     size_t next = (head + 1) % BUFFER_SIZE;
@@ -53,6 +58,7 @@ static void buffer_put(char c)
         return;     /* full, so the key is dropped */
     buffer[head] = c;
     head = next;
+    task_notify(KEY_TYPED);
 }
 
 void keyboard_init(void)
@@ -113,15 +119,16 @@ char keyboard_read_char(void)
 {
     /*
      * Check with interrupts off, or a key could arrive right after the check
-     * and we'd sleep through it. sti only takes effect after the instruction
-     * that follows it, so nothing can slip in between sti and hlt.
+     * and we'd sleep through it.
      */
-    __asm__ volatile("cli");
+    uint32_t flags = disable_interrupts();
+
     while (head == tail)
-        __asm__ volatile("sti; hlt; cli");
-    __asm__ volatile("sti");
+        task_wait(KEY_TYPED);
 
     char c = buffer[tail];
     tail = (tail + 1) % BUFFER_SIZE;
+
+    restore_interrupts(flags);
     return c;
 }

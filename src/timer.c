@@ -9,8 +9,6 @@
 /* Channel 0, divisor sent low byte first, interrupt again and again. */
 #define PERIODIC 0x34
 
-#define TICKS_PER_SECOND 100
-
 /*
  * The timer chip counts at a fixed speed and interrupts every time it has
  * counted off the divisor. The odd number dates back to the first IBM PC.
@@ -32,6 +30,11 @@ void timer_init(void)
 void timer_interrupt(void)
 {
     ticks++;
+}
+
+uint32_t timer_ticks(void)
+{
+    return ticks;
 }
 
 uint32_t timer_seconds(void)

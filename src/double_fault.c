@@ -6,6 +6,7 @@
 #include "idt.h"
 #include "interrupts.h"
 #include "panic.h"
+#include "tasks.h"
 #include "vga.h"
 
 /*

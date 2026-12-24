@@ -5,8 +5,9 @@
 #include <stdint.h>
 
 /* RAM never goes past 3 GB, so there's room for these above it. */
-#define HEAP_START 0xD0000000u
-#define HEAP_END   0xE0000000u
+#define STACKS_START 0xC0000000u
+#define HEAP_START   0xD0000000u
+#define HEAP_END     0xE0000000u
 
 /*
  * Turns on paging. Addresses stay the same as before, but only memory the

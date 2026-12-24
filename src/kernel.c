@@ -11,6 +11,7 @@
 #include "panic.h"
 #include "pic.h"
 #include "shell.h"
+#include "tasks.h"
 #include "timer.h"
 #include "vga.h"
 
@@ -86,6 +87,8 @@ void kernel_main(uint32_t magic, const struct multiboot_info *multiboot_info)
     double_fault_init();
     print("Turned on paging.\n");
     test_heap();
+    tasks_init();
+    print("Set up multitasking.\n\n");
 
     pic_init();
     timer_init();
@@ -94,5 +97,10 @@ void kernel_main(uint32_t magic, const struct multiboot_info *multiboot_info)
 
     set_color(VGA_WHITE, VGA_BLACK);
     print("Keyboard ready. Type help for a list of commands.\n");
-    shell_run();
+    if (!task_create("shell", shell_run))
+        panic("There is not enough memory to start the shell.");
+
+    /* We're the idle task now. Sleep until an interrupt brings some work. */
+    for (;;)
+        __asm__ volatile("hlt");
 }
