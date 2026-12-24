@@ -3,12 +3,17 @@ QEMU  ?= qemu-system-i386
 
 CC := $(CROSS)gcc
 
+# For tools that run on this computer, and not in the kernel.
+HOST_CC ?= cc
+
 CFLAGS  := -std=gnu11 -ffreestanding -O2 -g -Wall -Wextra -MMD -MP
 LDFLAGS := -T linker.ld -ffreestanding -nostdlib
 
 BUILD  := build
 KERNEL := $(BUILD)/kernel.elf
 DISK   := $(BUILD)/disk
+MKDISK := $(BUILD)/mkdisk
+IMAGE  := disk.img
 SRCS   := $(wildcard src/*.S src/*.c)
 OBJS   := $(addprefix $(BUILD)/,$(addsuffix .o,$(basename $(notdir $(SRCS)))))
 
@@ -19,7 +24,7 @@ USER_LIB := $(BUILD)/user/lib/lib.o
 .PHONY: all disk run clean
 .SECONDARY:
 
-all: $(KERNEL) disk
+all: $(KERNEL) $(MKDISK) disk
 
 $(KERNEL): $(OBJS) linker.ld
 	$(CC) $(LDFLAGS) -o $@ $(OBJS) -lgcc
@@ -45,11 +50,14 @@ disk: $(PROGRAMS)
 	cp -R disk $(DISK)
 	cp $(PROGRAMS) $(DISK)
 
-# QEMU shows the folder to the kernel as a FAT16 disk. With snapshot=on, nothing
-# the kernel writes can end up in the folder.
+# This puts files on a disk image, with the same FAT code that the kernel uses.
+$(MKDISK): tools/mkdisk.c src/fat.c src/folder.c src/volume.c src/*.h | $(BUILD)
+	$(HOST_CC) -std=gnu11 -O2 -Wall -Wextra -o $@ $(filter %.c,$^)
+
+# The image keeps what you save in the kernel. Delete it to start over.
 run: all
-	$(QEMU) -kernel $(KERNEL) \
-		-drive file=fat:$(DISK),format=raw,if=ide,snapshot=on
+	$(MKDISK) $(IMAGE) $(DISK)
+	$(QEMU) -kernel $(KERNEL) -drive file=$(IMAGE),format=raw,if=ide
 
 clean:
 	rm -rf $(BUILD)
