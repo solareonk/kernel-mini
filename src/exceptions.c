@@ -1,17 +1,9 @@
-#include <stdint.h>
-
+#include "interrupts.h"
 #include "vga.h"
 
 #define BREAKPOINT 3
 
-/* What the stack holds when exception_entry.S calls us, lowest address first. */
-struct exception_frame {
-    uint32_t edi, esi, ebp, esp, ebx, edx, ecx, eax;    /* pushed by pusha */
-    uint32_t vector, error_code;                        /* pushed by the stub */
-    uint32_t eip, cs, eflags;                           /* pushed by the CPU */
-};
-
-static const char *const names[32] = {
+static const char *const names[EXCEPTION_COUNT] = {
     [0]  = "Divide error",
     [1]  = "Debug",
     [2]  = "Non-maskable interrupt",
@@ -34,8 +26,7 @@ static const char *const names[32] = {
     [21] = "Control protection exception",
 };
 
-/* Called from exception_entry.S. Returning resumes the interrupted code. */
-void exception_handler(const struct exception_frame *frame)
+void handle_exception(const struct interrupt_frame *frame)
 {
     if (frame->vector == BREAKPOINT) {
         print("Caught a breakpoint. Returning to ");

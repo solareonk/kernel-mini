@@ -3,9 +3,11 @@
 #include <stdint.h>
 
 #include "gdt.h"
+#include "interrupts.h"
+#include "pic.h"
 
-#define IDT_ENTRIES     256
-#define EXCEPTION_COUNT 32
+#define IDT_ENTRIES 256
+#define STUB_COUNT  (EXCEPTION_COUNT + IRQ_COUNT)
 
 /* Present, ring 0, 32-bit interrupt gate. */
 #define GATE_FLAGS 0x8E
@@ -24,8 +26,8 @@ struct idt_pointer {
     uint32_t base;
 } __attribute__((packed));
 
-/* Entry points from exception_entry.S, indexed by exception number. */
-extern const uint32_t exception_stubs[EXCEPTION_COUNT];
+/* Entry points from interrupt_entry.S, indexed by interrupt number. */
+extern const uint32_t interrupt_stubs[STUB_COUNT];
 
 /* Entries left at zero have no handler, so using one raises exception 13. */
 static struct idt_entry idt[IDT_ENTRIES];
@@ -42,8 +44,8 @@ static void set_gate(int vector, uint32_t handler)
 
 void idt_init(void)
 {
-    for (int vector = 0; vector < EXCEPTION_COUNT; vector++)
-        set_gate(vector, exception_stubs[vector]);
+    for (int vector = 0; vector < STUB_COUNT; vector++)
+        set_gate(vector, interrupt_stubs[vector]);
 
     struct idt_pointer pointer = {
         .limit = sizeof(idt) - 1,

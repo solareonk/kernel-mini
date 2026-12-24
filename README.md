@@ -1,8 +1,8 @@
 # kernel-mini
 
 A small 32-bit x86 kernel, written in C with a bit of assembly. It boots through
-Multiboot, prints to the screen, and catches CPU exceptions such as a divide by
-zero.
+Multiboot, catches CPU exceptions such as a divide by zero, and shows what you
+type on the keyboard.
 
 I'm building it to learn how an operating system works from the very first
 instruction. There isn't much here yet, which also makes it easy to read in one
@@ -23,7 +23,9 @@ Then:
 make run
 ```
 
-This opens a QEMU window with the kernel's output. Close the window to stop it.
+This opens a QEMU window. Click it and start typing. If QEMU captures your mouse,
+Ctrl+Option+G gives it back. Close the window to stop.
+
 Use `make` to build without running, and `make clean` to delete the build files.
 
 Why the cross-compiler? The kernel is an ELF binary for 32-bit x86, and the
@@ -39,10 +41,13 @@ and linker are installed along with it.
 3. `_start` calls `kernel_main`, which clears the screen and writes characters
    straight into VGA text memory at `0xB8000`.
 4. `kernel_main` loads the GDT, which describes memory segments, and the IDT,
-   which tells the CPU what to run when something goes wrong.
+   which tells the CPU what to run when something needs its attention.
 5. It triggers a breakpoint on purpose. If the IDT works, the handler prints a
    message and the kernel carries on.
-6. When `kernel_main` returns, `boot.S` halts the CPU.
+6. It sets up the PIC, the chip that passes hardware interrupts to the CPU, and
+   switches on the keyboard line.
+7. From then on the CPU sleeps until a key is pressed. The keyboard driver turns
+   the key into a character, and `kernel_main` prints it.
 
 Any other exception prints its name, where it happened, and the error code, then
 halts. To see one, add `__asm__ volatile("ud2");` to `kernel_main`.
@@ -52,17 +57,20 @@ halts. To see one, add `__asm__ volatile("ud2");` to `kernel_main`.
 | File | What it does |
 |---|---|
 | `src/boot.S` | Multiboot header, stack setup, and the jump into C |
-| `src/kernel.c` | `kernel_main`, where the C code starts |
-| `src/vga.c` | Printing text and numbers to the screen |
+| `src/kernel.c` | `kernel_main`, where the C code starts, and the typing prompt |
+| `src/vga.c` | Printing to the screen and moving the cursor |
 | `src/gdt.c` | The memory segments, and switching over to them |
-| `src/idt.c` | The table that maps each exception to its handler |
-| `src/exception_entry.S` | Saves the registers, calls the C handler, restores them |
-| `src/exceptions.c` | Decides what to do with each exception |
+| `src/idt.c` | The table that maps each interrupt to its handler |
+| `src/interrupt_entry.S` | Saves the registers, calls the C handler, restores them |
+| `src/interrupts.c` | Sends each interrupt to the code that deals with it |
+| `src/exceptions.c` | Reports CPU exceptions |
+| `src/pic.c` | Sets up hardware interrupts |
+| `src/keyboard.c` | PS/2 keyboard driver, US layout |
+| `src/io.h` | Reading and writing I/O ports |
 | `linker.ld` | Where each part of the kernel goes in memory |
 | `Makefile` | Build and run commands |
 
 ## What's next
 
-- Hardware interrupts, then keyboard input over PS/2
 - Memory management, starting with a page allocator and then paging
 - A simple task scheduler

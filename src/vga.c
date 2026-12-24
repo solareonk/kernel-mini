@@ -2,8 +2,16 @@
 
 #include <stddef.h>
 
+#include "io.h"
+
 #define VGA_WIDTH  80
 #define VGA_HEIGHT 25
+
+/* The blinking cursor is moved through these two ports. */
+#define CRTC_INDEX       0x3D4
+#define CRTC_DATA        0x3D5
+#define CRTC_CURSOR_HIGH 0x0E
+#define CRTC_CURSOR_LOW  0x0F
 
 /*
  * VGA text-mode screen memory. Each cell is 16 bits: the low byte is the
@@ -26,6 +34,16 @@ void set_color(enum vga_color fg, enum vga_color bg)
     text_color = (uint8_t)(fg | (bg << 4));
 }
 
+static void move_cursor(void)
+{
+    uint16_t position = (uint16_t)(cursor_row * VGA_WIDTH + cursor_col);
+
+    outb(CRTC_INDEX, CRTC_CURSOR_HIGH);
+    outb(CRTC_DATA, (uint8_t)(position >> 8));
+    outb(CRTC_INDEX, CRTC_CURSOR_LOW);
+    outb(CRTC_DATA, (uint8_t)position);
+}
+
 static void clear_row(size_t row)
 {
     for (size_t col = 0; col < VGA_WIDTH; col++)
@@ -38,6 +56,7 @@ void clear_screen(void)
         clear_row(row);
     cursor_row = 0;
     cursor_col = 0;
+    move_cursor();
 }
 
 static void scroll_up(void)
@@ -56,16 +75,29 @@ static void new_line(void)
         cursor_row++;
 }
 
-static void put_char(char c)
+static void back_space(void)
+{
+    if (cursor_col > 0) {
+        cursor_col--;
+    } else if (cursor_row > 0) {
+        cursor_row--;
+        cursor_col = VGA_WIDTH - 1;
+    }
+    vga[cursor_row * VGA_WIDTH + cursor_col] = vga_cell(' ');
+}
+
+void put_char(char c)
 {
     if (c == '\n') {
         new_line();
-        return;
+    } else if (c == '\b') {
+        back_space();
+    } else {
+        vga[cursor_row * VGA_WIDTH + cursor_col] = vga_cell(c);
+        if (++cursor_col == VGA_WIDTH)
+            new_line();
     }
-
-    vga[cursor_row * VGA_WIDTH + cursor_col] = vga_cell(c);
-    if (++cursor_col == VGA_WIDTH)
-        new_line();
+    move_cursor();
 }
 
 void print(const char *s)

@@ -1,10 +1,35 @@
+#include <stddef.h>
 #include <stdint.h>
 
 #include "gdt.h"
 #include "idt.h"
+#include "keyboard.h"
+#include "pic.h"
 #include "vga.h"
 
 #define MULTIBOOT_BOOTLOADER_MAGIC 0x2BADB002u
+
+/* Shows what is typed, forever. */
+static void echo_keyboard(void)
+{
+    size_t typed = 0;   /* how far backspace may go before it hits the prompt */
+
+    print("> ");
+    for (;;) {
+        char c = keyboard_read_char();
+
+        if (c == '\n') {
+            print("\n> ");
+            typed = 0;
+        } else if (c != '\b') {
+            put_char(c);
+            typed++;
+        } else if (typed > 0) {
+            put_char(c);
+            typed--;
+        }
+    }
+}
 
 /* Called from boot.S, which halts the CPU once this returns. */
 void kernel_main(uint32_t magic, uint32_t multiboot_info)
@@ -35,6 +60,11 @@ void kernel_main(uint32_t magic, uint32_t multiboot_info)
     __asm__ volatile("int3");
     print("Back in kernel_main.\n\n");
 
+    pic_init();
+    keyboard_init();
+    __asm__ volatile("sti");
+
     set_color(VGA_WHITE, VGA_BLACK);
-    print("All done. Halting the CPU.\n");
+    print("Keyboard ready. Type something!\n");
+    echo_keyboard();
 }
