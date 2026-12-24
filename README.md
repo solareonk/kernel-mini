@@ -150,7 +150,7 @@ in `kernel_main`:
 
 ```text
 CPU exception 14: Page fault
-EIP 0x00101F11, error code 0x00000002
+EIP 0x00101EF1, error code 0x00000002
 Tried to write to 0x00000000, which isn't mapped. Probably a null pointer.
 The kernel can't continue. Halting the CPU.
 ```

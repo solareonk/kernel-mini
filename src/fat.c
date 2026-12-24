@@ -57,6 +57,9 @@ struct entry {
 
 #define ENTRIES_PER_SECTOR (SECTOR_SIZE / sizeof(struct entry))
 
+/* A folder can have 65536 entries at most. */
+#define MAX_FOLDER_SECTORS (65536 / ENTRIES_PER_SECTOR)
+
 #define ENTRY_END     0x00
 #define ENTRY_DELETED 0xE5
 #define ENTRY_IS_E5   0x05      /* the name really does start with 0xE5 */
@@ -334,11 +337,13 @@ static enum fat_result walk_folder(const struct fat_file *folder,
 
     /* Count along, because a damaged table could send us in circles. */
     uint32_t cluster = folder->cluster;
+    uint32_t sectors = 0;
 
-    for (uint32_t n = 0; n < cluster_count && is_cluster(cluster); n++) {
+    while (is_cluster(cluster) && sectors < MAX_FOLDER_SECTORS) {
         for (uint32_t i = 0; i < sectors_per_cluster && walk == GO_ON; i++)
             walk = walk_sector(cluster_sector(cluster) + i, &name, visit,
                                context);
+        sectors += sectors_per_cluster;
         if (walk != GO_ON)
             return walk == FAILED ? FAT_DAMAGED : FAT_OK;
         cluster = next_cluster(cluster);

@@ -45,8 +45,11 @@ static bool wait_for_data(void)
     for (int i = 0; i < PATIENCE; i++) {
         uint8_t status = inb(STATUS_PORT);
 
-        if (status & STATUS_BUSY)
+        if (status & STATUS_BUSY) {
+            /* Made for loops like this one. QEMU gets to do its part sooner. */
+            __asm__ volatile("pause");
             continue;
+        }
         if (status & (STATUS_ERROR | STATUS_FAULT))
             return false;
         if (status & STATUS_DATA_READY)
