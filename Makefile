@@ -8,7 +8,8 @@ LDFLAGS := -T linker.ld -ffreestanding -nostdlib
 
 BUILD  := build
 KERNEL := $(BUILD)/kernel.elf
-OBJS   := $(BUILD)/boot.o $(BUILD)/kernel.o
+SRCS   := $(wildcard src/*.S src/*.c)
+OBJS   := $(addprefix $(BUILD)/,$(addsuffix .o,$(basename $(notdir $(SRCS)))))
 
 .PHONY: all run clean
 

@@ -1,7 +1,8 @@
 # kernel-mini
 
 A small 32-bit x86 kernel, written in C with a bit of assembly. It boots through
-Multiboot, prints a few lines of text, and halts.
+Multiboot, prints to the screen, and catches CPU exceptions such as a divide by
+zero.
 
 I'm building it to learn how an operating system works from the very first
 instruction. There isn't much here yet, which also makes it easy to read in one
@@ -37,20 +38,31 @@ and linker are installed along with it.
    that gets set up first.
 3. `_start` calls `kernel_main`, which clears the screen and writes characters
    straight into VGA text memory at `0xB8000`.
-4. When `kernel_main` returns, `boot.S` halts the CPU.
+4. `kernel_main` loads the GDT, which describes memory segments, and the IDT,
+   which tells the CPU what to run when something goes wrong.
+5. It triggers a breakpoint on purpose. If the IDT works, the handler prints a
+   message and the kernel carries on.
+6. When `kernel_main` returns, `boot.S` halts the CPU.
+
+Any other exception prints its name, where it happened, and the error code, then
+halts. To see one, add `__asm__ volatile("ud2");` to `kernel_main`.
 
 ## Files
 
 | File | What it does |
 |---|---|
 | `src/boot.S` | Multiboot header, stack setup, and the jump into C |
-| `src/kernel.c` | `kernel_main` and the code that prints to the screen |
+| `src/kernel.c` | `kernel_main`, where the C code starts |
+| `src/vga.c` | Printing text and numbers to the screen |
+| `src/gdt.c` | The memory segments, and switching over to them |
+| `src/idt.c` | The table that maps each exception to its handler |
+| `src/exception_entry.S` | Saves the registers, calls the C handler, restores them |
+| `src/exceptions.c` | Decides what to do with each exception |
 | `linker.ld` | Where each part of the kernel goes in memory |
 | `Makefile` | Build and run commands |
 
 ## What's next
 
-- A GDT and IDT, so the kernel can handle interrupts
-- Keyboard input over PS/2
+- Hardware interrupts, then keyboard input over PS/2
 - Memory management, starting with a page allocator and then paging
 - A simple task scheduler
