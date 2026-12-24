@@ -64,15 +64,16 @@ and linker are installed along with it.
 5. It triggers a breakpoint on purpose. If the IDT works, the handler prints a
    message and the kernel carries on.
 6. The bootloader left a map of the machine's memory. The kernel reads it, works
-   out which 4 KB pages are free, and tries one out.
+   out which 4 KB pages are free, and tries one out. It ignores RAM above 3 GB,
+   because it uses those addresses for stacks and the heap.
 7. It turns on paging. Only the screen, the kernel, and free RAM stay reachable,
    and the kernel's code becomes read-only.
 8. It tries out the heap, which hands out memory in any size. The heap asks for
    more pages when it runs out and gives them back when it can.
 9. It sets up the PIC, the chip that passes hardware interrupts to the CPU, and
    switches on the timer and the keyboard.
-10. It starts the shell as a task of its own. What's left of `kernel_main` becomes
-    the idle task, which puts the CPU to sleep when nobody else needs it.
+10. It starts the shell as a task of its own. What's left of `kernel_main`
+    becomes the idle task, which puts the CPU to sleep when nobody else needs it.
 
 From then on the timer interrupts whatever is running 100 times per second, and
 the next task that has something to do gets its turn. A task that waits for a key
@@ -81,8 +82,9 @@ or sleeps is skipped until it's ready again.
 ## When something goes wrong
 
 Any exception other than the breakpoint prints its name, where it happened, and
-the error code, then halts. A page fault also says what the kernel was trying to do. To see one, put
-`*(volatile int *)NULL = 1;` somewhere after `paging_init()` in `kernel_main`:
+the error code, then halts. A page fault also says what the kernel was trying to
+do. To see one, put `*(volatile int *)NULL = 1;` somewhere after `paging_init()`
+in `kernel_main`:
 
 ```text
 CPU exception 14: Page fault

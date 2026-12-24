@@ -134,7 +134,7 @@ void page_free(void *address)
 
     if ((uint32_t)address % PAGE_SIZE != 0)
         panic("page_free: not the start of a page.");
-    if (page < first_usable_page())
+    if (page < first_usable_page() || page >= MAX_PAGES)
         panic("page_free: this page is off limits.");
     if (page_is_free(page))
         panic("page_free: this page is not in use.");
