@@ -5,4 +5,7 @@
 
 void *memset(void *destination, int value, size_t count);
 
+/* Returns 0 if the strings are the same. */
+int strcmp(const char *a, const char *b);
+
 #endif

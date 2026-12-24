@@ -1,4 +1,3 @@
-#include <stddef.h>
 #include <stdint.h>
 
 #include "gdt.h"
@@ -9,6 +8,7 @@
 #include "paging.h"
 #include "panic.h"
 #include "pic.h"
+#include "shell.h"
 #include "vga.h"
 
 static void test_page_allocator(void)
@@ -25,28 +25,6 @@ static void test_page_allocator(void)
     print("Allocated page ");
     print_hex((uint32_t)page);
     print(", wrote to it, and freed it.\n");
-}
-
-/* Shows what is typed, forever. */
-static void echo_keyboard(void)
-{
-    size_t typed = 0;   /* how far backspace may go before it hits the prompt */
-
-    print("> ");
-    for (;;) {
-        char c = keyboard_read_char();
-
-        if (c == '\n') {
-            print("\n> ");
-            typed = 0;
-        } else if (c != '\b') {
-            put_char(c);
-            typed++;
-        } else if (typed > 0) {
-            put_char(c);
-            typed--;
-        }
-    }
 }
 
 /* Called from boot.S, which halts the CPU once this returns. */
@@ -91,6 +69,6 @@ void kernel_main(uint32_t magic, const struct multiboot_info *multiboot_info)
     __asm__ volatile("sti");
 
     set_color(VGA_WHITE, VGA_BLACK);
-    print("Keyboard ready. Type something!\n");
-    echo_keyboard();
+    print("Keyboard ready. Type help for a list of commands.\n");
+    shell_run();
 }

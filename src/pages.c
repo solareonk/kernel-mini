@@ -13,6 +13,7 @@ extern const char kernel_end[];
  */
 static uint32_t free_map[MAX_PAGES / 32];
 static uint32_t free_count;
+static uint32_t total_count;
 
 /* No word before this one has a free page, so searches can start here. */
 static uint32_t search_start;
@@ -95,6 +96,8 @@ void pages_init(const struct multiboot_info *info)
     /* Below the kernel there is BIOS data and screen memory. Leave it alone. */
     for (uint32_t page = 0; page < first_usable_page(); page++)
         set_used(page);
+
+    total_count = free_count;
 }
 
 void *page_alloc(void)
@@ -128,6 +131,11 @@ void page_free(void *address)
     set_free(page);
     if (page / 32 < search_start)
         search_start = page / 32;
+}
+
+uint32_t pages_total_count(void)
+{
+    return total_count;
 }
 
 uint32_t pages_free_count(void)

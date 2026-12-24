@@ -24,6 +24,9 @@ void page_free(void *page);
 /* Pages are numbered from address 0, so page 1 is at PAGE_SIZE. */
 bool page_is_free(uint32_t page);
 
+/* All the pages page_alloc had to give out at the start. */
+uint32_t pages_total_count(void);
+
 uint32_t pages_free_count(void);
 
 #endif

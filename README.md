@@ -2,7 +2,7 @@
 
 A small 32-bit x86 kernel, written in C with a bit of assembly. It boots through
 Multiboot, catches CPU exceptions such as a divide by zero, keeps track of free
-RAM, and shows what you type on the keyboard.
+RAM, and gives you a small shell to type commands into.
 
 I'm building it to learn how an operating system works from the very first
 instruction. There isn't much here yet, which also makes it easy to read in one
@@ -23,8 +23,16 @@ Then:
 make run
 ```
 
-This opens a QEMU window. Click it and start typing. If QEMU captures your mouse,
-Ctrl+Option+G gives it back. Close the window to stop.
+This opens a QEMU window. Click it and type a command:
+
+| Command | What it does |
+|---|---|
+| `help` | Lists the commands |
+| `clear` | Clears the screen |
+| `mem` | Shows how much RAM is in use |
+
+If QEMU captures your mouse, Ctrl+Option+G gives it back. Close the window to
+stop.
 
 Use `make` to build without running, and `make clean` to delete the build files.
 
@@ -50,8 +58,8 @@ and linker are installed along with it.
    and the kernel's code becomes read-only.
 8. It sets up the PIC, the chip that passes hardware interrupts to the CPU, and
    switches on the keyboard line.
-9. From then on the CPU sleeps until a key is pressed. The keyboard driver turns
-   the key into a character, and `kernel_main` prints it.
+9. The shell takes over. The CPU sleeps until a key is pressed, the keyboard
+   driver turns the key into a character, and Enter runs the command.
 
 Any other exception prints its name, where it happened, and the error code, then
 halts. A page fault also says what the kernel was trying to do. To see one, put
@@ -69,7 +77,8 @@ The kernel can't continue. Halting the CPU.
 | File | What it does |
 |---|---|
 | `src/boot.S` | Multiboot header, stack setup, and the jump into C |
-| `src/kernel.c` | `kernel_main`, where the C code starts, and the typing prompt |
+| `src/kernel.c` | `kernel_main`, where the C code starts |
+| `src/shell.c` | The prompt and its commands |
 | `src/vga.c` | Printing to the screen and moving the cursor |
 | `src/gdt.c` | The memory segments, and switching over to them |
 | `src/idt.c` | The table that maps each interrupt to its handler |
@@ -83,7 +92,7 @@ The kernel can't continue. Halting the CPU.
 | `src/pic.c` | Sets up hardware interrupts |
 | `src/keyboard.c` | PS/2 keyboard driver, US layout |
 | `src/io.h` | Reading and writing I/O ports |
-| `src/string.c` | `memset`, which GCC expects every kernel to have |
+| `src/string.c` | The few standard C functions the kernel needs |
 | `linker.ld` | Where each part of the kernel goes in memory |
 | `Makefile` | Build and run commands |
 
