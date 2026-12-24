@@ -6,6 +6,10 @@
 /* The commands that work with files. They get what was typed after the name. */
 void files_ls(char *arguments);
 void files_cat(char *arguments);
+void files_write(char *arguments);
+void files_cp(char *arguments);
+void files_rm(char *arguments);
+void files_mkdir(char *arguments);
 
 /*
  * Reads a whole file for a command. If that fails, this says why and returns

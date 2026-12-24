@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "fat.h"
 #include "io.h"
 #include "vga.h"
 
@@ -22,6 +23,7 @@
 
 void power_reboot(void)
 {
+    fat_finish();
     __asm__ volatile("cli");
 
     for (int i = 0; i < PATIENCE && (inb(CONTROLLER_PORT) & CONTROLLER_BUSY); i++)
@@ -46,6 +48,7 @@ void power_reboot(void)
 
 void power_off(void)
 {
+    fat_finish();
     __asm__ volatile("cli");
     outw(QEMU_POWER_PORT, QEMU_POWER_OFF);
 

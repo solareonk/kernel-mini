@@ -18,6 +18,8 @@
 #define NO_INTERRUPTS 0x02
 
 #define COMMAND_READ     0x20
+#define COMMAND_WRITE    0x30
+#define COMMAND_FLUSH    0xE7
 #define COMMAND_IDENTIFY 0xEC
 
 #define STATUS_ERROR      0x01
@@ -44,7 +46,8 @@ static void pause_briefly(void)
         inb(CONTROL_PORT);
 }
 
-static bool wait_for_data(void)
+/* Waits until the drive isn't busy, and until these status bits are set. */
+static bool wait_for(uint8_t wanted)
 {
     pause_briefly();
     for (int try = 0; try < MAX_TRIES; try++) {
@@ -55,7 +58,7 @@ static bool wait_for_data(void)
                 continue;
             if (status & (STATUS_ERROR | STATUS_FAULT))
                 return false;
-            if (status & STATUS_DATA_READY)
+            if ((status & wanted) == wanted)
                 return true;
         }
 
@@ -92,7 +95,7 @@ bool disk_init(void)
     /* Without a drive there is nothing to set these bits, or all are set. */
     uint8_t status = inb(STATUS_PORT);
 
-    if (status == 0 || status == 0xFF || !wait_for_data())
+    if (status == 0 || status == 0xFF || !wait_for(STATUS_DATA_READY))
         return false;
     insw(DATA_PORT, info, SECTOR_SIZE / 2);
 
@@ -107,18 +110,49 @@ uint32_t disk_sector_count(void)
     return sector_count;
 }
 
+static bool exists(uint32_t sector, uint32_t count)
+{
+    return sector <= sector_count && count <= sector_count - sector;
+}
+
 bool disk_read(uint32_t sector, uint32_t count, void *buffer)
 {
     uint8_t *to = buffer;
 
-    if (sector > sector_count || count > sector_count - sector)
+    if (!exists(sector, count))
         return false;
 
     for (; count > 0; count--, sector++, to += SECTOR_SIZE) {
         send_command(COMMAND_READ, sector, 1);
-        if (!wait_for_data())
+        if (!wait_for(STATUS_DATA_READY))
             return false;
         insw(DATA_PORT, to, SECTOR_SIZE / 2);
     }
     return true;
+}
+
+bool disk_write(uint32_t sector, uint32_t count, const void *buffer)
+{
+    const uint8_t *from = buffer;
+
+    if (!exists(sector, count))
+        return false;
+
+    for (; count > 0; count--, sector++, from += SECTOR_SIZE) {
+        send_command(COMMAND_WRITE, sector, 1);
+        if (!wait_for(STATUS_DATA_READY))
+            return false;
+        outsw(DATA_PORT, from, SECTOR_SIZE / 2);
+
+        /* Only now does it find out whether writing works. */
+        if (!wait_for(0))
+            return false;
+    }
+    return true;
+}
+
+bool disk_flush(void)
+{
+    send_command(COMMAND_FLUSH, 0, 0);
+    return wait_for(0);
 }

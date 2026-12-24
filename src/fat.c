@@ -3,488 +3,152 @@
 #include <stddef.h>
 
 #include "disk.h"
+#include "folder.h"
 #include "heap.h"
 #include "lock.h"
 #include "string.h"
-
-/*
- * A FAT disk has four parts: a boot sector that describes the rest, the file
- * allocation table, the main folder, and the clusters that hold everything
- * else. For each cluster, the table says which one comes next.
- */
-struct boot_sector {
-    uint8_t  jump[3];
-    char     made_by[8];
-    uint16_t bytes_per_sector;
-    uint8_t  sectors_per_cluster;
-    uint16_t reserved_sectors;
-    uint8_t  table_count;
-    uint16_t root_entries;
-    uint16_t sectors_16;            /* 0 if it didn't fit */
-    uint8_t  media;
-    uint16_t sectors_per_table;
-    uint16_t geometry[2];
-    uint32_t hidden_sectors;
-    uint32_t sectors_32;
-} __attribute__((packed));
-
-struct partition {
-    uint8_t  status;
-    uint8_t  first_chs[3];
-    uint8_t  type;
-    uint8_t  last_chs[3];
-    uint32_t first_sector;
-    uint32_t sector_count;
-} __attribute__((packed));
-
-#define PARTITION_TABLE  446
-#define PARTITION_COUNT  4
-#define SIGNATURE_OFFSET 510
-#define SIGNATURE        0xAA55
-
-/* The number of clusters is what makes it FAT16, and not FAT12 or FAT32. */
-#define MIN_CLUSTERS  4085
-#define MAX_CLUSTERS  65524
-#define FIRST_CLUSTER 2
-
-struct entry {
-    char     name[11];
-    uint8_t  attributes;
-    uint8_t  lowercase;
-    uint8_t  times[13];
-    uint16_t cluster;
-    uint32_t size;
-} __attribute__((packed));
-
-#define ENTRIES_PER_SECTOR (SECTOR_SIZE / sizeof(struct entry))
-
-/* A folder can have 65536 entries at most. */
-#define MAX_FOLDER_SECTORS (65536 / ENTRIES_PER_SECTOR)
-
-#define ENTRY_END     0x00
-#define ENTRY_DELETED 0xE5
-#define ENTRY_IS_E5   0x05      /* the name really does start with 0xE5 */
-
-#define ATTRIBUTE_LABEL     0x08
-#define ATTRIBUTE_FOLDER    0x10
-#define ATTRIBUTE_LONG_NAME 0x0F
-
-#define LOWERCASE_BASE      0x08
-#define LOWERCASE_EXTENSION 0x10
-
-/* Long names were added later, as extra entries in front of the real one. */
-struct long_entry {
-    uint8_t  order;             /* counts down to 1 */
-    uint16_t part_1[5];
-    uint8_t  attributes;
-    uint8_t  type;
-    uint8_t  checksum;          /* of the short name it belongs to */
-    uint16_t part_2[6];
-    uint16_t zero;
-    uint16_t part_3[2];
-} __attribute__((packed));
-
-#define LONG_FIRST      0x40
-#define LONG_ORDER      0x1F
-#define LONG_MAX_PIECES 20
-#define LONG_PIECE_SIZE 13
-
-/* The long name as far as we've read it. */
-struct long_name {
-    char    text[FAT_NAME_SIZE];
-    int     missing;            /* pieces, or -1 if this isn't a valid name */
-    uint8_t checksum;
-};
+#include "volume.h"
 
 /* Whoever has this is the only one who uses the disk. */
 static struct lock lock;
 
-static bool     ready;
-static uint32_t sectors_per_cluster;
-static uint32_t table_start;
-static uint32_t root_start;
-static uint32_t root_sectors;
-static uint32_t data_start;
-static uint32_t cluster_count;
-
-/* Neighbours tend to be in the same part of the table, so keep that around. */
-static uint16_t table_sector[SECTOR_SIZE / 2];
-static uint32_t table_sector_number;    /* 0 if nothing was read yet */
-
-static bool has_signature(const uint8_t *sector)
-{
-    return *(const uint16_t *)(sector + SIGNATURE_OFFSET) == SIGNATURE;
-}
-
-/* Trusts nothing, since any disk could be plugged in. */
-static bool open_volume(uint32_t start)
-{
-    uint8_t sector[SECTOR_SIZE];
-
-    if (!disk_read(start, 1, sector) || !has_signature(sector))
-        return false;
-
-    const struct boot_sector *boot = (const struct boot_sector *)sector;
-    uint32_t total = boot->sectors_16 ? boot->sectors_16 : boot->sectors_32;
-
-    if (boot->bytes_per_sector != SECTOR_SIZE ||
-        boot->sectors_per_cluster == 0 || boot->reserved_sectors == 0 ||
-        boot->table_count == 0 || boot->root_entries == 0 ||
-        boot->sectors_per_table == 0 || total > disk_sector_count() - start)
-        return false;
-
-    uint32_t root = boot->reserved_sectors +
-                    (uint32_t)boot->table_count * boot->sectors_per_table;
-    uint32_t root_size = (boot->root_entries + ENTRIES_PER_SECTOR - 1) /
-                         ENTRIES_PER_SECTOR;
-
-    if (root + root_size >= total)
-        return false;
-
-    uint32_t clusters = (total - root - root_size) / boot->sectors_per_cluster;
-
-    if (clusters < MIN_CLUSTERS || clusters > MAX_CLUSTERS ||
-        clusters + FIRST_CLUSTER >
-            (uint32_t)boot->sectors_per_table * (SECTOR_SIZE / 2))
-        return false;
-
-    sectors_per_cluster = boot->sectors_per_cluster;
-    table_start   = start + boot->reserved_sectors;
-    root_start    = start + root;
-    root_sectors  = root_size;
-    data_start    = root_start + root_size;
-    cluster_count = clusters;
-    return true;
-}
+static bool ready;
 
 enum fat_result fat_init(void)
 {
-    uint8_t sector[SECTOR_SIZE];
-
     if (!disk_init())
         return FAT_NO_DISK;
-
-    /* Small disks often start right away, without a partition table. */
-    ready = open_volume(0);
-    if (!ready && disk_read(0, 1, sector) && has_signature(sector)) {
-        const struct partition *partitions =
-            (const struct partition *)(sector + PARTITION_TABLE);
-
-        for (int i = 0; i < PARTITION_COUNT && !ready; i++)
-            if (partitions[i].type != 0 &&
-                partitions[i].first_sector < disk_sector_count())
-                ready = open_volume(partitions[i].first_sector);
-    }
+    ready = volume_open();
     return ready ? FAT_OK : FAT_NOT_FAT16;
 }
 
-static bool is_cluster(uint32_t cluster)
-{
-    return cluster >= FIRST_CLUSTER && cluster < cluster_count + FIRST_CLUSTER;
-}
-
-static uint32_t cluster_sector(uint32_t cluster)
-{
-    return data_start + (cluster - FIRST_CLUSTER) * sectors_per_cluster;
-}
-
-/* Returns something that isn't a cluster at the end, or if reading fails. */
-static uint32_t next_cluster(uint32_t cluster)
-{
-    uint32_t sector = table_start + cluster / (SECTOR_SIZE / 2);
-
-    if (sector != table_sector_number) {
-        table_sector_number = 0;
-        if (!disk_read(sector, 1, table_sector))
-            return 0;
-        table_sector_number = sector;
-    }
-    return table_sector[cluster % (SECTOR_SIZE / 2)];
-}
-
-/* We only have the characters that the screen can show. */
-static char to_ascii(uint16_t c)
-{
-    if (c == 0 || c == 0xFFFF)
-        return '\0';
-    return c >= ' ' && c < 127 ? (char)c : '?';
-}
-
-static char to_lower(char c)
-{
-    return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
-}
-
-static void add_long_piece(struct long_name *name, const struct long_entry *piece)
-{
-    int order = piece->order & LONG_ORDER;
-
-    if (piece->order & LONG_FIRST) {
-        name->missing  = order;
-        name->checksum = piece->checksum;
-        memset(name->text, 0, sizeof(name->text));
-    }
-    if (order == 0 || order > LONG_MAX_PIECES || order != name->missing ||
-        piece->checksum != name->checksum) {
-        name->missing = -1;
-        return;
-    }
-
-    char *to = name->text + (order - 1) * LONG_PIECE_SIZE;
-
-    for (int i = 0; i < 5; i++)
-        *to++ = to_ascii(piece->part_1[i]);
-    for (int i = 0; i < 6; i++)
-        *to++ = to_ascii(piece->part_2[i]);
-    for (int i = 0; i < 2; i++)
-        *to++ = to_ascii(piece->part_3[i]);
-    name->missing--;
-}
-
-static uint8_t checksum(const char *short_name)
-{
-    uint8_t sum = 0;
-
-    for (int i = 0; i < 11; i++)
-        sum = (uint8_t)((sum >> 1 | sum << 7) + (uint8_t)short_name[i]);
-    return sum;
-}
-
-/* Copies part of a short name, up to the spaces that fill it up. */
-static char *copy_short(char *to, const char *from, int length, bool lowercase)
-{
-    while (length > 0 && from[length - 1] == ' ')
-        length--;
-    for (int i = 0; i < length; i++) {
-        char c = to_ascii((uint8_t)from[i]);
-
-        *to++ = lowercase ? to_lower(c) : c;
-    }
-    return to;
-}
-
-static void describe(const struct entry *entry, const struct long_name *name,
-                     struct fat_file *file)
-{
-    file->is_folder = entry->attributes & ATTRIBUTE_FOLDER;
-    file->size      = entry->size;
-    file->cluster   = entry->cluster;
-
-    if (name->missing == 0 && name->checksum == checksum(entry->name)) {
-        memcpy(file->name, name->text, sizeof(file->name));
-        return;
-    }
-
-    char *end = copy_short(file->name, entry->name, 8,
-                           entry->lowercase & LOWERCASE_BASE);
-
-    if ((uint8_t)entry->name[0] == ENTRY_IS_E5)
-        file->name[0] = '?';
-    if (entry->name[8] != ' ') {
-        *end++ = '.';
-        end = copy_short(end, entry->name + 8, 3,
-                         entry->lowercase & LOWERCASE_EXTENSION);
-    }
-    *end = '\0';
-}
-
-/* Is called for every file. Returns true to stop looking. */
-typedef bool visitor(const struct fat_file *file, void *context);
-
-enum walk { GO_ON, STOP, FAILED };
-
-static enum walk walk_sector(uint32_t number, struct long_name *name,
-                             visitor *visit, void *context)
-{
-    struct entry entries[ENTRIES_PER_SECTOR];
-
-    if (!disk_read(number, 1, entries))
-        return FAILED;
-
-    for (size_t i = 0; i < ENTRIES_PER_SECTOR; i++) {
-        const struct entry *entry = &entries[i];
-        struct fat_file     file;
-
-        if (entry->name[0] == ENTRY_END)
-            return STOP;
-        if ((uint8_t)entry->name[0] == ENTRY_DELETED) {
-            name->missing = -1;
-            continue;
-        }
-        if (entry->attributes == ATTRIBUTE_LONG_NAME) {
-            add_long_piece(name, (const struct long_entry *)entry);
-            continue;
-        }
-
-        if (!(entry->attributes & ATTRIBUTE_LABEL)) {
-            describe(entry, name, &file);
-            if (visit(&file, context))
-                return STOP;
-        }
-        name->missing = -1;
-    }
-    return GO_ON;
-}
-
-static enum fat_result walk_folder(const struct fat_file *folder,
-                                   visitor *visit, void *context)
-{
-    struct long_name name = { .missing = -1 };
-    enum walk        walk = GO_ON;
-
-    /* The main folder has its own place on the disk, and calls itself 0. */
-    if (folder->cluster == 0) {
-        for (uint32_t i = 0; i < root_sectors && walk == GO_ON; i++)
-            walk = walk_sector(root_start + i, &name, visit, context);
-        return walk == FAILED ? FAT_DAMAGED : FAT_OK;
-    }
-
-    /* Count along, because a damaged table could send us in circles. */
-    uint32_t cluster = folder->cluster;
-    uint32_t sectors = 0;
-
-    while (is_cluster(cluster) && sectors < MAX_FOLDER_SECTORS) {
-        for (uint32_t i = 0; i < sectors_per_cluster && walk == GO_ON; i++)
-            walk = walk_sector(cluster_sector(cluster) + i, &name, visit,
-                               context);
-        sectors += sectors_per_cluster;
-        if (walk != GO_ON)
-            return walk == FAILED ? FAT_DAMAGED : FAT_OK;
-        cluster = next_cluster(cluster);
-    }
-    return cluster >= 0xFFF8 ? FAT_OK : FAT_DAMAGED;
-}
-
-struct search {
-    const char      *name;      /* not just this name, but the rest of the path */
-    size_t           length;
-    struct fat_file *result;
-    bool             found;
+/* What a path leads to. If that doesn't exist, the rest says where it'd go. */
+struct target {
+    uint32_t    folder;
+    const char *name;
+    size_t      length;     /* 0 for the main folder itself */
+    bool        exists;
+    struct item item;
 };
 
-static bool compare(const struct fat_file *file, void *context)
-{
-    struct search *search = context;
-
-    for (size_t i = 0; i < search->length; i++)
-        if (to_lower(file->name[i]) != to_lower(search->name[i]))
-            return false;
-    if (file->name[search->length] != '\0')
-        return false;
-
-    *search->result = *file;
-    search->found   = true;
-    return true;
-}
-
-static enum fat_result find(const char *path, struct fat_file *file)
+static enum fat_result follow(const char *path, struct target *target)
 {
     if (!ready)
         return FAT_NO_DISK;
 
-    *file = (struct fat_file){ .is_folder = true };
+    *target = (struct target){ .exists = true };
+    target->item.file.is_folder = true;
+    target->item.entry.cluster  = MAIN_FOLDER;
 
     for (;;) {
         while (*path == '/')
             path++;
         if (*path == '\0')
             return FAT_OK;
-        if (!file->is_folder)
-            return FAT_NOT_FOUND;
+        if (!target->exists || !target->item.file.is_folder)
+            return FAT_NO_PARENT;
 
-        struct fat_file folder = *file;
-        struct search   search = { .name = path, .result = file };
+        target->folder = target->item.entry.cluster;
+        target->name   = path;
+        while (*path != '\0' && *path != '/')
+            path++;
+        target->length = (size_t)(path - target->name);
 
-        while (path[search.length] != '\0' && path[search.length] != '/')
-            search.length++;
+        enum fat_result result = folder_find(target->folder, target->name,
+                                             target->length, &target->item);
 
-        enum fat_result result = walk_folder(&folder, compare, &search);
-
-        if (search.found)
-            path += search.length;
-        else
-            return result == FAT_OK ? FAT_NOT_FOUND : result;
+        if (result != FAT_OK && result != FAT_NOT_FOUND)
+            return result;
+        target->exists = result == FAT_OK;
     }
 }
 
-static bool show_file(const struct fat_file *file, void *context)
+/* For when it has to exist, and it doesn't matter which part of it doesn't. */
+static enum fat_result find(const char *path, struct target *target)
+{
+    enum fat_result result = follow(path, target);
+
+    if (result == FAT_NO_PARENT || (result == FAT_OK && !target->exists))
+        return FAT_NOT_FOUND;
+    return result;
+}
+
+static bool show_item(const struct item *item, void *context)
 {
     void (**show)(const struct fat_file *file) = context;
 
-    (*show)(file);
+    (*show)(&item->file);
     return false;
 }
 
 enum fat_result fat_list(const char *path,
                          void (*show)(const struct fat_file *file))
 {
-    struct fat_file folder;
+    struct target target;
 
     lock_take(&lock);
 
-    enum fat_result result = find(path, &folder);
+    enum fat_result result = find(path, &target);
 
     if (result == FAT_OK)
-        result = folder.is_folder ? walk_folder(&folder, show_file, &show)
-                                  : FAT_IS_FILE;
+        result = target.item.file.is_folder
+                     ? folder_walk(target.item.entry.cluster, show_item, &show)
+                     : FAT_IS_FILE;
     lock_release(&lock);
     return result;
 }
 
-static bool read_contents(const struct fat_file *file, uint8_t *to)
+static enum fat_result read_contents(uint32_t cluster, uint8_t *to, uint32_t size)
 {
-    uint32_t cluster = file->cluster;
-    uint32_t left    = file->size;
+    struct chain chain;
 
-    while (left > 0) {
-        if (!is_cluster(cluster))
-            return false;
+    chain_open(&chain, cluster);
+    while (size > 0) {
+        uint8_t  rest[SECTOR_SIZE];
+        uint32_t part   = size < SECTOR_SIZE ? size : SECTOR_SIZE;
+        uint32_t sector = chain_next(&chain);
 
-        uint32_t sector = cluster_sector(cluster);
-
-        for (uint32_t i = 0; i < sectors_per_cluster && left > 0; i++) {
-            if (left >= SECTOR_SIZE) {
-                if (!disk_read(sector + i, 1, to))
-                    return false;
-                to   += SECTOR_SIZE;
-                left -= SECTOR_SIZE;
-            } else {
-                uint8_t rest[SECTOR_SIZE];
-
-                if (!disk_read(sector + i, 1, rest))
-                    return false;
-                memcpy(to, rest, left);
-                left = 0;
-            }
-        }
-        cluster = next_cluster(cluster);
+        if (sector == 0 ||
+            !disk_read(sector, 1, part == SECTOR_SIZE ? to : rest))
+            return FAT_DAMAGED;
+        if (part < SECTOR_SIZE)
+            memcpy(to, rest, part);
+        to   += part;
+        size -= part;
     }
-    return true;
+    return FAT_OK;
+}
+
+static enum fat_result find_file(const char *path, struct target *target)
+{
+    enum fat_result result = find(path, target);
+
+    return result == FAT_OK && target->item.file.is_folder ? FAT_IS_FOLDER
+                                                           : result;
 }
 
 static enum fat_result load(const char *path, void **contents, uint32_t *size)
 {
-    struct fat_file file;
-    enum fat_result result = find(path, &file);
+    struct target   target;
+    enum fat_result result = find_file(path, &target);
 
     if (result != FAT_OK)
         return result;
-    if (file.is_folder)
-        return FAT_IS_FOLDER;
+    *size = target.item.file.size;
 
     /* With the largest possible size, adding 1 would give 0. */
-    uint8_t *buffer = file.size < UINT32_MAX ? kmalloc(file.size + 1) : NULL;
+    uint8_t *buffer = *size < UINT32_MAX ? kmalloc(*size + 1) : NULL;
 
     if (!buffer)
         return FAT_NO_MEMORY;
-    if (!read_contents(&file, buffer)) {
+    result = read_contents(target.item.entry.cluster, buffer, *size);
+    if (result != FAT_OK) {
         kfree(buffer);
-        return FAT_DAMAGED;
+        return result;
     }
 
-    buffer[file.size] = '\0';
+    buffer[*size] = '\0';
     *contents = buffer;
-    *size     = file.size;
     return FAT_OK;
 }
 
@@ -496,4 +160,222 @@ enum fat_result fat_load(const char *path, void **contents, uint32_t *size)
 
     lock_release(&lock);
     return result;
+}
+
+enum fat_result fat_read(const char *path, void *buffer, uint32_t buffer_size,
+                         uint32_t *size)
+{
+    struct target target;
+
+    lock_take(&lock);
+
+    enum fat_result result = find_file(path, &target);
+
+    if (result == FAT_OK) {
+        *size  = target.item.file.size;
+        result = read_contents(target.item.entry.cluster, buffer,
+                               *size < buffer_size ? *size : buffer_size);
+    }
+    lock_release(&lock);
+    return result;
+}
+
+static bool write_sectors(uint32_t cluster, const uint8_t *from, uint32_t size)
+{
+    struct chain chain;
+
+    chain_open(&chain, cluster);
+    while (size > 0) {
+        uint8_t  rest[SECTOR_SIZE] = { 0 };
+        uint32_t part   = size < SECTOR_SIZE ? size : SECTOR_SIZE;
+        uint32_t sector = chain_next(&chain);
+
+        if (part < SECTOR_SIZE)
+            memcpy(rest, from, part);
+        if (sector == 0 ||
+            !disk_write(sector, 1, part == SECTOR_SIZE ? from : rest))
+            return false;
+        from += part;
+        size -= part;
+    }
+    return true;
+}
+
+/*
+ * Puts data in new clusters. Until a folder mentions them they don't belong to
+ * anything, so whatever happens in the meantime, no file is ever half written.
+ */
+static enum fat_result write_contents(const void *data, uint32_t size,
+                                      uint32_t *cluster)
+{
+    uint32_t        unit   = volume_cluster_size();
+    enum fat_result result = chain_create(size / unit + (size % unit != 0),
+                                          cluster);
+
+    if (result == FAT_OK && !(write_sectors(*cluster, data, size) &&
+                              chain_save() && disk_flush()))
+        result = FAT_DAMAGED;
+    return result;
+}
+
+/* The last step of every change: free the clusters that nothing uses now. */
+static enum fat_result clean_up(uint32_t cluster)
+{
+    return disk_flush() && chain_free(cluster) && chain_save() ? FAT_OK
+                                                               : FAT_DAMAGED;
+}
+
+static enum fat_result replace(struct item *item, uint32_t cluster, uint32_t size)
+{
+    uint32_t old = item->entry.cluster;
+
+    item->entry.cluster     = (uint16_t)cluster;
+    item->entry.size        = size;
+    item->entry.attributes |= ATTRIBUTE_CHANGED;
+
+    enum fat_result result = folder_update(item);
+
+    return result == FAT_OK ? clean_up(old) : result;
+}
+
+static enum fat_result add(const struct target *target, uint8_t attributes,
+                           uint32_t cluster, uint32_t size)
+{
+    struct entry    entry  = folder_new_entry(attributes, cluster, size);
+    enum fat_result result = folder_add(target->folder, target->name,
+                                        target->length, &entry);
+
+    if (result == FAT_OK)
+        return clean_up(0);
+    if (result == FAT_FULL)
+        clean_up(cluster);
+    return result;
+}
+
+static enum fat_result write(const char *path, const void *data, uint32_t size)
+{
+    struct target   target;
+    uint32_t        cluster;
+    enum fat_result result = follow(path, &target);
+
+    if (result != FAT_OK)
+        return result;
+    if (target.length > 0 && target.item.file.is_folder && target.exists)
+        return FAT_IS_FOLDER;
+    if (!target.exists || target.length == 0)
+        if (!folder_allows(target.name, target.length))
+            return FAT_BAD_NAME;
+
+    result = write_contents(data, size, &cluster);
+    if (result != FAT_OK)
+        return result;
+    return target.exists ? replace(&target.item, cluster, size)
+                         : add(&target, ATTRIBUTE_CHANGED, cluster, size);
+}
+
+enum fat_result fat_write(const char *path, const void *data, uint32_t size)
+{
+    lock_take(&lock);
+
+    enum fat_result result = write(path, data, size);
+
+    lock_release(&lock);
+    return result;
+}
+
+static enum fat_result make_folder(const char *path)
+{
+    struct target   target;
+    uint32_t        cluster;
+    enum fat_result result = follow(path, &target);
+
+    if (result != FAT_OK)
+        return result;
+    if (target.length > 0 && target.exists)
+        return FAT_EXISTS;
+    if (!folder_allows(target.name, target.length))
+        return FAT_BAD_NAME;
+
+    result = chain_create(1, &cluster);
+    if (result != FAT_OK)
+        return result;
+
+    uint32_t     size  = volume_cluster_size();
+    struct entry *data = kmalloc(size);
+
+    if (!data) {
+        chain_free(cluster);
+        return FAT_NO_MEMORY;
+    }
+    memset(data, 0, size);
+    folder_add_links(data, cluster, target.folder);
+    if (!(write_sectors(cluster, (const uint8_t *)data, size) && chain_save() &&
+          disk_flush()))
+        result = FAT_DAMAGED;
+    kfree(data);
+    return result == FAT_OK ? add(&target, ATTRIBUTE_FOLDER, cluster, 0) : result;
+}
+
+enum fat_result fat_make_folder(const char *path)
+{
+    lock_take(&lock);
+
+    enum fat_result result = make_folder(path);
+
+    lock_release(&lock);
+    return result;
+}
+
+/* Every folder has a link to itself and to the folder it's in. */
+static bool is_link(const struct item *item)
+{
+    return strcmp(item->file.name, ".") == 0 ||
+           strcmp(item->file.name, "..") == 0;
+}
+
+static bool is_something(const struct item *item, void *context)
+{
+    bool *found = context;
+
+    *found = !is_link(item);
+    return *found;
+}
+
+static enum fat_result delete(const char *path)
+{
+    struct target   target;
+    bool            has_items = false;
+    enum fat_result result    = find(path, &target);
+
+    if (result != FAT_OK)
+        return result;
+    if (target.length == 0 || is_link(&target.item))
+        return FAT_BAD_NAME;
+
+    if (target.item.file.is_folder)
+        result = folder_walk(target.item.entry.cluster, is_something, &has_items);
+    if (result != FAT_OK)
+        return result;
+    if (has_items)
+        return FAT_NOT_EMPTY;
+
+    result = folder_remove(&target.item);
+    return result == FAT_OK ? clean_up(target.item.entry.cluster) : result;
+}
+
+enum fat_result fat_delete(const char *path)
+{
+    lock_take(&lock);
+
+    enum fat_result result = delete(path);
+
+    lock_release(&lock);
+    return result;
+}
+
+void fat_finish(void)
+{
+    lock_take(&lock);
+    if (ready)
+        disk_flush();
 }
