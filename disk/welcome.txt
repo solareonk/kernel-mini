@@ -3,8 +3,8 @@ Welcome to the disk!
 What you save here is still here next time. You can also add files from outside:
 put them in disk/ in the project, and start the kernel again.
 
-Try these:
-  ls notes
+Type the name of a program to run it. Try these:
+  files
+  edit todo.txt
   cat notes/programs.txt
-  run note todo.txt
   start clock

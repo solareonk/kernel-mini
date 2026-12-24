@@ -2,9 +2,9 @@
 
 A small 32-bit x86 kernel, written in C with a bit of assembly. It boots through
 Multiboot, manages its own memory, and runs several programs from a disk at once.
-They run in user mode, so one that crashes doesn't take the kernel with it, and
-they can save files that are still there next time. You control it all from a
-small shell.
+They run in user mode, so one that crashes doesn't take the kernel with it. There
+is a small shell to control it all, a text editor, and a file browser, and what
+you save is still there next time.
 
 I'm building it to learn how an operating system works from the very first
 instruction. It's still small enough to read in an afternoon.
@@ -46,18 +46,25 @@ This opens a QEMU window. Click it and type a command:
 | `reboot` | Restarts the computer |
 | `shutdown` | Turns the computer off |
 
-The programs on the disk are the ones to try first:
+The rest are programs on the disk. Type the name of one to run it:
 
-- `run hello Ada` says hello to Ada.
-- `run guess` is a guessing game.
-- `run note todo.txt` lets you write a few lines and saves them. Run it again to
-  add more.
-- `run crash` breaks the rules in a few different ways. The kernel stops it each
-  time, tells you what it tried to do, and carries on.
+- `files` lets you browse the disk with the arrow keys. Enter opens a folder, runs
+  a program, or edits a file.
+- `edit todo.txt` opens a file in the text editor, or starts a new one.
+- `note todo.txt` adds a few lines to a file, without a whole editor.
+- `hello Ada` says hello to Ada.
+- `guess` is a guessing game.
+- `crash` breaks the rules in a few different ways. The kernel stops it each time,
+  tells you what it tried to do, and carries on.
 
-Ctrl+C ends the program you're running.
+`run` does the same as typing the name, but also works for a program that is
+called the same as a command.
 
-With `start` instead of `run`, you get the prompt back right away. Up to four
+Ctrl+C ends the program you're running. The editor and the file browser use that
+key themselves, so there it takes three times in a row. That always gets you back
+to the shell, and drops what you didn't save.
+
+With `start` in front of the name, you get the prompt back right away. Up to four
 programs fit in the background, and the bottom line of the screen shows the last
 thing each of them said. `start clock` and `start primes` are good ones for that.
 `primes` never takes a break, and you can still type while it's busy. To end it,
@@ -76,6 +83,24 @@ Use `make` to build without running, and `make clean` to delete the build files.
 Why the cross-compiler? The kernel is an ELF binary for 32-bit x86, and the
 tools that ship with macOS can't link one. `i686-elf-gcc` can, and its assembler
 and linker are installed along with it.
+
+## The editor
+
+| Key | What it does |
+|---|---|
+| Arrows, Home, End, Page Up, Page Down | Move around |
+| Ctrl+S | Saves the file |
+| Ctrl+Q | Leaves, and asks first if you have changes |
+| Ctrl+F | Finds text, starting from the cursor |
+| Ctrl+K | Cuts a line. Press it again to add the next one |
+| Ctrl+U | Pastes the lines you cut |
+
+It can handle files of up to 256 KB. On a Mac keyboard, Home, End, Page Up, and
+Page Down are Fn with an arrow key.
+
+`files` and `edit` are ordinary programs, just like the ones you can write
+yourself. `files` doesn't know how to edit anything. It asks the kernel to run
+`edit`, and waits until that's done.
 
 ## The disk
 
@@ -119,10 +144,14 @@ int main(const char *arguments)
 }
 ```
 
-Save it as `user/repeat.c`, start the kernel again, and try `run repeat after me`.
-Everything a program can use is in `user/lib/lib.h`: printing, reading a line,
-sleeping, checking the time, and reading, writing, and deleting files.
-`user/note.c` is a short example that does most of that.
+Save it as `user/repeat.c`, start the kernel again, and try `repeat after me`.
+Everything a program can use is in `user/lib/lib.h`: printing, reading lines and
+single keys, sleeping, checking the time, working with files and folders, and
+running other programs. `user/note.c` is a short example.
+
+To use the whole screen, include `screen.h` too. You draw into a copy of the
+screen and then show it all at once. When the program ends, the kernel puts back
+what was there before.
 
 A program runs in ring 3, the CPU's least trusted mode. It sees its own 4 MB of
 memory and nothing else. It can't use I/O ports or switch off interrupts, so for
@@ -131,8 +160,8 @@ which is interrupt `0x80`. The kernel checks every address it gets that way.
 
 All programs use the same addresses, but each has its own memory behind them. The
 kernel switches that along with the task, so they can't see each other. Only the
-program you started with `run` can read what you type. Floating-point numbers
-don't work yet.
+program in front has the screen and the keyboard. If it runs another program,
+that one is in front until it ends. Floating-point numbers don't work yet.
 
 ## How it boots
 
@@ -167,7 +196,7 @@ or sleeps is skipped until it's ready again.
 ## When something goes wrong
 
 An exception in a program ends that program, and everything else keeps going.
-`run crash null` shows what that looks like:
+`crash null` shows what that looks like:
 
 ```text
 CPU exception 14: Page fault in task crash
@@ -182,7 +211,7 @@ kernel prints the same report and halts. To see that, put
 
 ```text
 CPU exception 14: Page fault
-EIP 0x00103CE1, error code 0x00000002
+EIP 0x00103D81, error code 0x00000002
 Tried to write to 0x00000000, which isn't mapped. Probably a null pointer.
 The kernel can't continue. Halting the CPU.
 ```
@@ -212,7 +241,7 @@ gets caught too, instead of quietly overwriting something else.
 | `src/lock.c` | Makes tasks take turns with something, like the disk |
 | `src/tasks.c` | Creates tasks and decides whose turn it is |
 | `src/switch.S` | Switches from one task's stack to another's |
-| `src/vga.c` | Printing to the screen and moving the cursor |
+| `src/vga.c` | Printing to the screen, and showing what programs draw |
 | `src/gdt.c` | The memory segments, and switching over to them |
 | `src/idt.c` | The table that maps each interrupt to its handler |
 | `src/interrupt_entry.S` | Saves the registers, calls the C handler, restores them |
@@ -227,10 +256,13 @@ gets caught too, instead of quietly overwriting something else.
 | `src/pic.c` | Sets up hardware interrupts |
 | `src/timer.c` | Counts time, 100 ticks per second |
 | `src/keyboard.c` | PS/2 keyboard driver, US layout |
+| `src/keys.h` | The numbers for keys like the arrows |
 | `src/power.c` | Restarts the computer or turns it off |
 | `src/io.h` | Reading and writing I/O ports |
 | `src/string.c` | The few standard C functions the kernel needs |
 | `user/` | The programs that end up on the disk |
+| `user/edit.c` | The text editor |
+| `user/files.c` | The file browser |
 | `user/lib/` | What those programs have in common |
 | `disk/` | Everything else that goes on the disk |
 | `tools/mkdisk.c` | Makes `disk.img` and keeps it up to date |
@@ -239,5 +271,5 @@ gets caught too, instead of quietly overwriting something else.
 
 ## What's next
 
-- Programs that talk to each other, or start other programs
+- Programs that talk to each other
 - Finding out what hardware there is, so that it can run on a real PC

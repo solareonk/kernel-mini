@@ -23,9 +23,9 @@ int main(const char *arguments)
         return (int)call_myself(1);
 
     print("Pick a way to crash:\n"
-          "  run crash null     Write through a null pointer\n"
-          "  run crash kernel   Overwrite the kernel\n"
-          "  run crash halt     Try to stop the computer\n"
-          "  run crash stack    Call a function that never stops calling itself\n");
+          "  crash null     Write through a null pointer\n"
+          "  crash kernel   Overwrite the kernel\n"
+          "  crash halt     Try to stop the computer\n"
+          "  crash stack    Call a function that never stops calling itself\n");
     return 0;
 }

@@ -1,8 +1,11 @@
-Programs live on the disk too. Their source code is in user/.
+Programs live on the disk too. Type the name of one to run it. Their source code
+is in user/.
 
-  hello   Says hello. Give it a name: run hello Ada
+  files   Shows what is on the disk. Move with the arrows, and open with Enter
+  edit    A text editor: edit todo.txt
+  note    Adds lines to a file: note todo.txt
+  hello   Says hello. Give it a name: hello Ada
   guess   A guessing game
-  note    Adds lines to a file: run note todo.txt
   count   Counts until you press Ctrl+C
   crash   Breaks the rules on purpose, and gets stopped
 
