@@ -1,8 +1,14 @@
 #include "interrupts.h"
+#include "pages.h"
 #include "panic.h"
 #include "vga.h"
 
 #define BREAKPOINT 3
+#define PAGE_FAULT 14
+
+/* Bits in the error code of a page fault. */
+#define FAULT_PAGE_PRESENT 0x1
+#define FAULT_WRITE        0x2
 
 static const char *const names[EXCEPTION_COUNT] = {
     [0]  = "Divide error",
@@ -27,6 +33,32 @@ static const char *const names[EXCEPTION_COUNT] = {
     [21] = "Control protection exception",
 };
 
+static void explain_page_fault(const struct interrupt_frame *frame)
+{
+    uint32_t address;
+
+    /* The CPU leaves the address that couldn't be used in CR2. */
+    __asm__ volatile("mov %%cr2, %0" : "=r"(address));
+
+    if (frame->error_code & FAULT_WRITE)
+        print("Tried to write to ");
+    else if (address == frame->eip)
+        print("Tried to run code at ");
+    else
+        print("Tried to read ");
+    print_hex(address);
+
+    if (frame->error_code & FAULT_PAGE_PRESENT)
+        print(", which is read-only.");
+    else
+        print(", which isn't mapped.");
+
+    /* Page 0 is never mapped. A struct field at NULL is a bit above 0. */
+    if (address < PAGE_SIZE)
+        print(" Probably a null pointer.");
+    print("\n");
+}
+
 void handle_exception(const struct interrupt_frame *frame)
 {
     if (frame->vector == BREAKPOINT) {
@@ -48,5 +80,7 @@ void handle_exception(const struct interrupt_frame *frame)
     print(", error code ");
     print_hex(frame->error_code);
     print("\n");
+    if (frame->vector == PAGE_FAULT)
+        explain_page_fault(frame);
     stop_kernel();
 }

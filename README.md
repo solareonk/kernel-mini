@@ -46,13 +46,23 @@ and linker are installed along with it.
    message and the kernel carries on.
 6. The bootloader left a map of the machine's memory. The kernel reads it, works
    out which 4 KB pages are free, and tries one out.
-7. It sets up the PIC, the chip that passes hardware interrupts to the CPU, and
+7. It turns on paging. Only the screen, the kernel, and free RAM stay reachable,
+   and the kernel's code becomes read-only.
+8. It sets up the PIC, the chip that passes hardware interrupts to the CPU, and
    switches on the keyboard line.
-8. From then on the CPU sleeps until a key is pressed. The keyboard driver turns
+9. From then on the CPU sleeps until a key is pressed. The keyboard driver turns
    the key into a character, and `kernel_main` prints it.
 
 Any other exception prints its name, where it happened, and the error code, then
-halts. To see one, add `__asm__ volatile("ud2");` to `kernel_main`.
+halts. A page fault also says what the kernel was trying to do. To see one, put
+`*(volatile int *)NULL = 1;` somewhere after `paging_init()` in `kernel_main`:
+
+```text
+CPU exception 14: Page fault
+EIP 0x00100582, error code 0x00000002
+Tried to write to 0x00000000, which isn't mapped. Probably a null pointer.
+The kernel can't continue. Halting the CPU.
+```
 
 ## Files
 
@@ -67,15 +77,17 @@ halts. To see one, add `__asm__ volatile("ud2");` to `kernel_main`.
 | `src/interrupts.c` | Sends each interrupt to the code that deals with it |
 | `src/exceptions.c` | Reports CPU exceptions |
 | `src/pages.c` | Hands out RAM in 4 KB pages and takes it back |
+| `src/paging.c` | Decides which memory can be reached, and how |
 | `src/multiboot.h` | The data a Multiboot bootloader passes to the kernel |
 | `src/panic.c` | Stops the kernel with a message when it can't go on |
 | `src/pic.c` | Sets up hardware interrupts |
 | `src/keyboard.c` | PS/2 keyboard driver, US layout |
 | `src/io.h` | Reading and writing I/O ports |
+| `src/string.c` | `memset`, which GCC expects every kernel to have |
 | `linker.ld` | Where each part of the kernel goes in memory |
 | `Makefile` | Build and run commands |
 
 ## What's next
 
-- Paging, so the kernel can decide what each address points to
+- A heap, to allocate memory in any size instead of whole pages
 - A simple task scheduler

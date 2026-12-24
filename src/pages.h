@@ -1,11 +1,13 @@
 #ifndef PAGES_H
 #define PAGES_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "multiboot.h"
 
 #define PAGE_SIZE 4096u
+#define MAX_PAGES (1u << 20)    /* 4 GB, all that a 32-bit address can reach */
 
 /*
  * Finds out which RAM is free. Call this once, before anything else here. The
@@ -18,6 +20,9 @@ void *page_alloc(void);
 
 /* Takes back a page that came from page_alloc. */
 void page_free(void *page);
+
+/* Pages are numbered from address 0, so page 1 is at PAGE_SIZE. */
+bool page_is_free(uint32_t page);
 
 uint32_t pages_free_count(void);
 

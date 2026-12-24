@@ -1,0 +1,84 @@
+#include "paging.h"
+
+#include <stdint.h>
+
+#include "pages.h"
+#include "panic.h"
+#include "string.h"
+
+#define SCREEN_MEMORY 0xB8000u
+
+/*
+ * The CPU looks up every address in two steps. The top 10 bits pick an entry
+ * in the directory, which points to a table. The next 10 bits pick an entry in
+ * that table, which points to a page. The last 12 are the offset in the page.
+ */
+#define ENTRIES 1024
+
+#define PRESENT  0x1u
+#define WRITABLE 0x2u
+#define READONLY 0x0u
+
+#define CR0_PAGING        0x80000000u
+#define CR0_WRITE_PROTECT 0x00010000u   /* read-only applies to the kernel too */
+
+/* From the linker script. Code and constants come first, then writable data. */
+extern const char kernel_start[];
+extern const char kernel_writable_start[];
+extern const char kernel_end[];
+
+/* Starts out as all zeroes, so nothing is mapped yet. */
+static uint32_t directory[ENTRIES] __attribute__((aligned(PAGE_SIZE)));
+
+static void map_page(uint32_t address, uint32_t access);
+
+static uint32_t *table_for(uint32_t address)
+{
+    uint32_t *entry = &directory[address >> 22];
+
+    if (!(*entry & PRESENT)) {
+        uint32_t *table = page_alloc();
+
+        if (!table)
+            panic("Not enough memory for the page tables.");
+        memset(table, 0, PAGE_SIZE);
+        *entry = (uint32_t)table | PRESENT | WRITABLE;
+
+        /* It isn't a free page anymore, so paging_init won't map it for us. */
+        map_page((uint32_t)table, WRITABLE);
+    }
+    return (uint32_t *)(*entry & ~(PAGE_SIZE - 1));
+}
+
+/* Makes the page reachable at the address it already has. */
+static void map_page(uint32_t address, uint32_t access)
+{
+    uint32_t index = (address / PAGE_SIZE) % ENTRIES;
+
+    table_for(address)[index] = address | access | PRESENT;
+}
+
+static void map_range(const char *start, const char *end, uint32_t access)
+{
+    for (uint32_t address = (uint32_t)start; address < (uint32_t)end;
+         address += PAGE_SIZE)
+        map_page(address, access);
+}
+
+void paging_init(void)
+{
+    map_page(SCREEN_MEMORY, WRITABLE);
+    map_range(kernel_start, kernel_writable_start, READONLY);
+    map_range(kernel_writable_start, kernel_end, WRITABLE);
+
+    for (uint32_t page = 0; page < MAX_PAGES; page++)
+        if (page_is_free(page))
+            map_page(page * PAGE_SIZE, WRITABLE);
+
+    uint32_t cr0;
+
+    __asm__ volatile("mov %0, %%cr3" : : "r"(directory) : "memory");
+    __asm__ volatile("mov %%cr0, %0" : "=r"(cr0));
+    cr0 |= CR0_PAGING | CR0_WRITE_PROTECT;
+    __asm__ volatile("mov %0, %%cr0" : : "r"(cr0) : "memory");
+}

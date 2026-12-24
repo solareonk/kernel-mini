@@ -6,6 +6,7 @@
 #include "keyboard.h"
 #include "multiboot.h"
 #include "pages.h"
+#include "paging.h"
 #include "panic.h"
 #include "pic.h"
 #include "vga.h"
@@ -23,7 +24,7 @@ static void test_page_allocator(void)
 
     print("Allocated page ");
     print_hex((uint32_t)page);
-    print(", wrote to it, and freed it.\n\n");
+    print(", wrote to it, and freed it.\n");
 }
 
 /* Shows what is typed, forever. */
@@ -82,6 +83,8 @@ void kernel_main(uint32_t magic, const struct multiboot_info *multiboot_info)
     print_dec(pages_free_count() / (1024 * 1024 / PAGE_SIZE));
     print(" MB).\n");
     test_page_allocator();
+    paging_init();
+    print("Turned on paging.\n\n");
 
     pic_init();
     keyboard_init();

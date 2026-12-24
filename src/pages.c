@@ -1,11 +1,8 @@
 #include "pages.h"
 
-#include <stdbool.h>
 #include <stddef.h>
 
 #include "panic.h"
-
-#define MAX_PAGES (1u << 20)    /* 4 GB, all that a 32-bit address can reach */
 
 /* The linker script puts this right after everything the kernel uses. */
 extern const char kernel_end[];
@@ -20,14 +17,14 @@ static uint32_t free_count;
 /* No word before this one has a free page, so searches can start here. */
 static uint32_t search_start;
 
-static bool is_free(uint32_t page)
+bool page_is_free(uint32_t page)
 {
     return free_map[page / 32] & (1u << (page % 32));
 }
 
 static void set_free(uint32_t page)
 {
-    if (is_free(page))
+    if (page_is_free(page))
         return;
     free_map[page / 32] |= 1u << (page % 32);
     free_count++;
@@ -35,7 +32,7 @@ static void set_free(uint32_t page)
 
 static void set_used(uint32_t page)
 {
-    if (!is_free(page))
+    if (!page_is_free(page))
         return;
     free_map[page / 32] &= ~(1u << (page % 32));
     free_count--;
@@ -125,7 +122,7 @@ void page_free(void *address)
         panic("page_free: not the start of a page.");
     if (page < first_usable_page())
         panic("page_free: this page is off limits.");
-    if (is_free(page))
+    if (page_is_free(page))
         panic("page_free: this page is not in use.");
 
     set_free(page);
