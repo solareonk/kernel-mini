@@ -381,7 +381,7 @@ static void draw_item(int row, size_t i)
     append(line, sizeof(line), items[i].name);
     if (items[i].is_folder)
         append(line, sizeof(line), "/");
-    screen_text(row, 0, SCREEN_WIDTH, i == selected ? COLOR_BAR : color, line);
+    screen_text(row, 0, SCREEN_WIDTH, i == selected ? COLOR_MARKED : color, line);
 }
 
 /* Draws everything, and returns the next key. */

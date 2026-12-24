@@ -17,6 +17,7 @@
 #define COLOR_NORMAL 0x07
 #define COLOR_BRIGHT 0x0F
 #define COLOR_BAR    0x70
+#define COLOR_MARKED 0x1F   /* something that is selected */
 #define COLOR_ERROR  0x4F
 
 void screen_clear(void);

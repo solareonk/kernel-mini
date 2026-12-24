@@ -433,7 +433,7 @@ static void draw_line(int row, size_t position, size_t left)
         }
         if (column > left || (column == left && left == 0))
             screen_put(row, (int)(column - left),
-                       found ? COLOR_BAR : COLOR_NORMAL, visible(text[position]));
+                       found ? COLOR_MARKED : COLOR_NORMAL, visible(text[position]));
         column = column_after(column, text[position]);
     }
 }

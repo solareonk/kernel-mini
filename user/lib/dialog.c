@@ -88,7 +88,7 @@ bool dialog_read_text(const char *question, char *text, size_t size)
 
     for (;;) {
         int column = draw_text(question, typed,
-                               selected ? COLOR_BRIGHT : COLOR_BAR);
+                               selected ? COLOR_MARKED : COLOR_BAR);
         int key    = show(DIALOG_ROW, column);
 
         if (key == KEY_ESCAPE || key == KEY_CONTROL('c'))
