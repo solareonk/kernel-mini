@@ -32,7 +32,8 @@ struct task {
     uint32_t        cpu_ticks;
     bool            should_stop;
     bool            wakes_to_stop;  /* it's fine to end this wait early */
-    const uint32_t *window;         /* NULL unless it runs a program */
+    struct process *process;        /* NULL unless it runs a program */
+    const uint32_t *window;         /* and this is the program's memory */
     uint32_t       *stack_pointer;  /* where it left off, if it isn't running */
 };
 
@@ -128,7 +129,8 @@ static int find_empty_slot(void)
     return -1;
 }
 
-static struct task *create(const char *name, void (*run)(void))
+static struct task *create(struct process *process, const char *name,
+                           void (*run)(void))
 {
     int          slot = find_empty_slot();
     struct task *task = slot < 0 ? NULL : kmalloc(sizeof(*task));
@@ -160,20 +162,32 @@ static struct task *create(const char *name, void (*run)(void))
         .name          = name,
         .run           = run,
         .state         = READY,
+        .process       = process,
         .stack_pointer = stack,
     };
     tasks[slot] = task;
     return task;
 }
 
-uint32_t task_create(const char *name, void (*run)(void))
+uint32_t task_create_for(struct process *process, const char *name,
+                         void (*run)(void))
 {
     uint32_t     flags = disable_interrupts();
-    struct task *task  = create(name, run);
+    struct task *task  = create(process, name, run);
     uint32_t     id    = task ? task->id : 0;
 
     restore_interrupts(flags);
     return id;
+}
+
+uint32_t task_create(const char *name, void (*run)(void))
+{
+    return task_create_for(NULL, name, run);
+}
+
+struct process *task_process(void)
+{
+    return current->process;
 }
 
 static struct task *find(uint32_t id)
@@ -182,32 +196,6 @@ static struct task *find(uint32_t id)
         if (tasks[slot] && tasks[slot]->id == id)
             return tasks[slot];
     return NULL;
-}
-
-bool task_stop(uint32_t id)
-{
-    uint32_t     flags = disable_interrupts();
-    struct task *task  = find(id);
-    bool         found = task && task != &idle;
-
-    if (found) {
-        if (task == current)
-            task_exit();
-        tasks[task->slot] = NULL;
-        destroy(task);
-    }
-
-    restore_interrupts(flags);
-    return found;
-}
-
-bool task_exists(uint32_t id)
-{
-    uint32_t flags = disable_interrupts();
-    bool     found = find(id) != NULL;
-
-    restore_interrupts(flags);
-    return found;
 }
 
 void task_ask_to_stop(uint32_t id)
@@ -344,9 +332,14 @@ bool task_get_info(int slot, struct task_info *info)
 
     uint32_t     flags = disable_interrupts();
     struct task *task  = tasks[slot];
+    size_t       length;
 
     if (task) {
-        info->name      = task->name;
+        /* A copy, because the task and its name could be gone any moment. */
+        for (length = 0; task->name[length] && length < TASK_NAME_SIZE - 1;
+             length++)
+            info->name[length] = task->name[length];
+        info->name[length] = '\0';
         info->state     = task == current ? "running" : states[task->state];
         info->cpu_ticks = task->cpu_ticks;
     }

@@ -32,8 +32,8 @@ void print_padded(const char *s, size_t width);
 
 /*
  * The bottom line stays put when the rest scrolls or gets cleared. Everything
- * above shares one cursor and is for the shell, so tasks that run in the
- * background should stick to this.
+ * above shares one cursor and one color, and is for the shell and the program
+ * in front. Whatever runs in the background should stick to this.
  */
 void show_status(size_t column, size_t width, const char *text);
 void clear_status(size_t column, size_t width);

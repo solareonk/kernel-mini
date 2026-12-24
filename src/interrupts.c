@@ -46,5 +46,5 @@ void interrupt_handler(struct interrupt_frame *frame)
 
     /* A good moment to stop: the kernel isn't in the middle of anything. */
     if (is_from_user(frame) && task_should_stop())
-        process_end(PROCESS_INTERRUPTED, 0);
+        process_end((struct process_ending){ .result = PROCESS_STOPPED });
 }

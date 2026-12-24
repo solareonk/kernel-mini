@@ -8,7 +8,6 @@
 #include "input.h"
 #include "pages.h"
 #include "power.h"
-#include "process.h"
 #include "programs.h"
 #include "string.h"
 #include "tasks.h"
@@ -30,9 +29,6 @@ static void echo(char *arguments);
 static void mem(char *arguments);
 static void uptime(char *arguments);
 static void tasks(char *arguments);
-static void start(char *arguments);
-static void stop(char *arguments);
-static void run(char *arguments);
 static void reboot(char *arguments);
 static void shutdown(char *arguments);
 
@@ -44,11 +40,11 @@ static const struct command commands[] = {
     { "mem",      "Show how much RAM is in use",               mem },
     { "uptime",   "Show how long the kernel has been running", uptime },
     { "tasks",    "List what is running",                      tasks },
-    { "start",    "Start a program in the background",         start },
-    { "stop",     "Stop a program",                            stop },
+    { "start",    "Start a program in the background",         programs_start },
+    { "stop",     "Stop a program",                            programs_stop },
     { "ls",       "List the files in a folder",                files_ls },
     { "cat",      "Show a text file",                          files_cat },
-    { "run",      "Run a program from the disk",               run },
+    { "run",      "Run a program from the disk",               programs_run },
     { "reboot",   "Restart the computer",                      reboot },
     { "shutdown", "Turn the computer off",                     shutdown },
 };
@@ -139,83 +135,6 @@ static void tasks(char *arguments)
     }
 }
 
-static void start(char *arguments)
-{
-    if (*arguments)
-        program_start(arguments);
-    else
-        programs_list();
-}
-
-static void stop(char *arguments)
-{
-    if (*arguments)
-        program_stop(arguments);
-    else
-        programs_list();
-}
-
-static void show_result(const char *name, enum process_result result,
-                        int exit_code)
-{
-    set_color(VGA_LIGHT_GREY, VGA_BLACK);
-    finish_line();
-
-    switch (result) {
-    case PROCESS_ENDED:
-        if (exit_code != 0) {
-            print(name);
-            print(exit_code < 0 ? " ended with code -" : " ended with code ");
-            print_dec(exit_code < 0 ? -(uint32_t)exit_code : (uint32_t)exit_code);
-            print(".\n");
-        }
-        break;
-    case PROCESS_CRASHED:
-        print("Stopped ");
-        print(name);
-        print(". Everything else keeps running.\n");
-        break;
-    case PROCESS_INTERRUPTED:
-        print("Stopped ");
-        print(name);
-        print(".\n");
-        break;
-    case PROCESS_INVALID:
-        print(name);
-        print(" isn't a program this kernel can run.\n");
-        break;
-    case PROCESS_NO_MEMORY:
-        print("There isn't enough memory to run ");
-        print(name);
-        print(".\n");
-        break;
-    }
-}
-
-static void run(char *arguments)
-{
-    /* The first word is the program, and the rest is for the program. */
-    const char *name = take_word(&arguments);
-    uint32_t    size;
-
-    if (*name == '\0') {
-        print("run needs the name of a program.\n");
-        return;
-    }
-
-    void *contents = files_load(name, &size);
-
-    if (!contents)
-        return;
-
-    int                 exit_code;
-    enum process_result result = process_run(name, arguments, contents, size,
-                                             &exit_code);
-
-    kfree(contents);
-    show_result(name, result, exit_code);
-}
-
 static void reboot(char *arguments)
 {
     (void)arguments;
@@ -270,6 +189,7 @@ void shell_run(void)
     char line[LINE_SIZE];
 
     for (;;) {
+        programs_report();
         set_color(VGA_WHITE, VGA_BLACK);
         print("> ");
         read_line(line, sizeof(line));

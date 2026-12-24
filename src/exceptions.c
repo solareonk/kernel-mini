@@ -43,22 +43,22 @@ uint32_t page_fault_address(void)
     return address;
 }
 
-static void explain_page_fault(const struct interrupt_frame *frame)
+static void explain_page_fault(const struct crash *crash)
 {
-    uint32_t address = page_fault_address();
+    uint32_t address = crash->address;
 
-    if (frame->error_code & FAULT_WRITE)
+    if (crash->error_code & FAULT_WRITE)
         print("Tried to write to ");
-    else if (address == frame->eip)
+    else if (address == crash->eip)
         print("Tried to run code at ");
     else
         print("Tried to read ");
     print_hex(address);
 
-    bool user      = frame->error_code & FAULT_USER;
+    bool user      = crash->error_code & FAULT_USER;
     bool in_window = address >= WINDOW_START && address < WINDOW_END;
 
-    if (!(frame->error_code & FAULT_PAGE_PRESENT))
+    if (!(crash->error_code & FAULT_PAGE_PRESENT))
         print(", which isn't mapped.");
     else if (user && !in_window)
         print(", which belongs to the kernel.");
@@ -74,24 +74,26 @@ static void explain_page_fault(const struct interrupt_frame *frame)
     print("\n");
 }
 
-void report_exception(uint32_t vector, uint32_t eip, uint32_t error_code)
+void report_crash(const struct crash *crash, const char *task)
 {
-    const char *name = names[vector];
+    const char *name = names[crash->vector];
 
     set_color(VGA_LIGHT_RED, VGA_BLACK);
     print("\nCPU exception ");
-    print_dec(vector);
+    print_dec(crash->vector);
     print(": ");
     print(name ? name : "Reserved");
-    if (task_name()) {
+    if (task) {
         print(" in task ");
-        print(task_name());
+        print(task);
     }
     print("\nEIP ");
-    print_hex(eip);
+    print_hex(crash->eip);
     print(", error code ");
-    print_hex(error_code);
+    print_hex(crash->error_code);
     print("\n");
+    if (crash->vector == PAGE_FAULT)
+        explain_page_fault(crash);
 }
 
 void handle_exception(const struct interrupt_frame *frame)
@@ -103,10 +105,18 @@ void handle_exception(const struct interrupt_frame *frame)
         return;
     }
 
-    report_exception(frame->vector, frame->eip, frame->error_code);
-    if (frame->vector == PAGE_FAULT)
-        explain_page_fault(frame);
+    struct crash crash = {
+        .vector     = frame->vector,
+        .eip        = frame->eip,
+        .error_code = frame->error_code,
+        .address    = page_fault_address(),
+    };
+
     if (is_from_user(frame))
-        process_end(PROCESS_CRASHED, 0);
+        process_end((struct process_ending){
+            .result = PROCESS_CRASHED,
+            .crash  = crash,
+        });
+    report_crash(&crash, task_name());
     stop_kernel();
 }

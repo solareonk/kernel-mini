@@ -7,6 +7,8 @@
 /* Including the idle task. */
 #define MAX_TASKS 16
 
+struct process;
+
 /* Turns the code that calls this into the idle task. Needs the heap. */
 void tasks_init(void);
 
@@ -16,19 +18,19 @@ void tasks_init(void);
  */
 uint32_t task_create(const char *name, void (*run)(void));
 
-/*
- * Ends a task wherever it happens to be, without freeing what it got from
- * kmalloc. Returns false if there is no such task or if it's the idle task.
- */
-bool task_stop(uint32_t id);
+/* The same for a task that runs a program. */
+uint32_t task_create_for(struct process *process, const char *name,
+                         void (*run)(void));
 
-bool task_exists(uint32_t id);
+/* The program that the current task runs, or NULL if it's part of the kernel. */
+struct process *task_process(void);
 
 /* Ends the current task. */
 _Noreturn void task_exit(void);
 
 /*
- * A gentler way to end a task: it has to notice by itself. The functions below
+ * There is no way to end another task on the spot, because it could be in the
+ * middle of something. It has to notice this by itself. The functions below
  * that end in _or_stop return early after this, so check task_should_stop.
  */
 void task_ask_to_stop(uint32_t id);
@@ -60,8 +62,11 @@ const char *task_name(void);
 /* Whether this is in the unmapped gap below the current task's stack. */
 bool is_past_stack(uint32_t address);
 
+/* As much of a name as fits in a list, with the 0 at the end. */
+#define TASK_NAME_SIZE 10
+
 struct task_info {
-    const char *name;
+    char        name[TASK_NAME_SIZE];
     const char *state;
     uint32_t    cpu_ticks;
 };

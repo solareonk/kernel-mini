@@ -28,8 +28,16 @@ static inline bool is_from_user(const struct interrupt_frame *frame)
 
 void handle_exception(const struct interrupt_frame *frame);
 
-/* Prints what happened and where. */
-void report_exception(uint32_t vector, uint32_t eip, uint32_t error_code);
+/* What is worth knowing about an exception that nobody could handle. */
+struct crash {
+    uint32_t vector;
+    uint32_t eip;
+    uint32_t error_code;
+    uint32_t address;       /* what it tried to use, if it's a page fault */
+};
+
+/* Prints what happened and where. The task can be NULL. */
+void report_crash(const struct crash *crash, const char *task);
 
 /* The address that caused the last page fault. */
 uint32_t page_fault_address(void);

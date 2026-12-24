@@ -9,23 +9,17 @@
 #include "syscall_numbers.h"
 #include "tasks.h"
 #include "timer.h"
-#include "vga.h"
 
 #define LINE_SIZE 128
 
 /* A program could ask us to read or change the kernel's memory for it. */
 static void check(uint32_t address, uint32_t size, bool writing)
 {
-    if (process_can_use(address, size, writing))
-        return;
-
-    finish_line();
-    set_color(VGA_LIGHT_RED, VGA_BLACK);
-    print(task_name());
-    print(" gave the kernel a bad address: ");
-    print_hex(address);
-    print(".\n");
-    process_end(PROCESS_CRASHED, 0);
+    if (!process_can_use(address, size, writing))
+        process_end((struct process_ending){
+            .result  = PROCESS_BAD_ADDRESS,
+            .address = address,
+        });
 }
 
 static void write(uint32_t address, uint32_t size)
@@ -38,7 +32,7 @@ static void write(uint32_t address, uint32_t size)
     while (size > 0 && !task_should_stop()) {
         size_t part = size < LINE_SIZE ? size : LINE_SIZE;
 
-        print_text(text, part);
+        process_print(text, part);
         text += part;
         size -= part;
     }
@@ -64,7 +58,10 @@ static uint32_t run(uint32_t number, uint32_t a, uint32_t b)
 {
     switch (number) {
     case SYSCALL_EXIT:
-        process_end(PROCESS_ENDED, (int)a);
+        process_end((struct process_ending){
+            .result    = PROCESS_ENDED,
+            .exit_code = (int)a,
+        });
     case SYSCALL_WRITE:
         write(a, b);
         return 0;

@@ -4,151 +4,190 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "files.h"
+#include "heap.h"
+#include "input.h"
+#include "process.h"
 #include "string.h"
-#include "tasks.h"
-#include "timer.h"
 #include "vga.h"
 
-/* Each program gets its own part of the bottom line. */
-#define STATUS_WIDTH 26
+/* Only the shell uses these. A program stays here until we've reported it. */
+static struct process *background[PROCESS_PLACES];
 
-#define NAME_WIDTH 10
-
-struct program {
-    const char *name;
-    const char *description;
-    void      (*run)(void);
-};
-
-static void clock(void);
-static void primes(void);
-
-enum { CLOCK, PRIMES, PROGRAM_COUNT };
-
-static const struct program programs[PROGRAM_COUNT] = {
-    [CLOCK]  = { "clock",  "Show the uptime on the bottom line",     clock },
-    [PRIMES] = { "primes", "Look for prime numbers without a break", primes },
-};
-
-/* 0 if it was never started. The task may have ended since. */
-static uint32_t task_ids[PROGRAM_COUNT];
-
-/* These add to the text at end, and return where it ends now. */
-static char *add(char *end, const char *text)
+/* Prints a few pieces of text as one line. */
+static void say(const char *before, const char *name, const char *after)
 {
-    while (*text)
-        *end++ = *text++;
-    *end = '\0';
-    return end;
+    print(before);
+    print(name);
+    print(after);
+    print("\n");
 }
 
-static char *add_dec(char *end, uint32_t value)
+static void report_exit_code(const struct process *process)
 {
-    if (value >= 10)
-        end = add_dec(end, value / 10);
-    *end++ = (char)('0' + value % 10);
-    *end   = '\0';
-    return end;
-}
+    int      code = process->ending.exit_code;
+    uint32_t size = code < 0 ? -(uint32_t)code : (uint32_t)code;
 
-static void clock(void)
-{
-    for (;;) {
-        uint32_t seconds = timer_seconds();
-        char     text[40];
-        char    *end = add(text, "clock: ");
-
-        end = add_dec(end, seconds / 3600);
-        end = add(end, "h ");
-        end = add_dec(end, seconds / 60 % 60);
-        end = add(end, "m ");
-        end = add_dec(end, seconds % 60);
-        add(end, "s");
-        show_status(CLOCK * STATUS_WIDTH, STATUS_WIDTH, text);
-
-        task_sleep(100);
+    if (code != 0) {
+        print(process->name);
+        print(code < 0 ? " ended with code -" : " ended with code ");
+        print_dec(size);
+        print(".\n");
+    } else if (process->place != PROCESS_FRONT) {
+        say("", process->name, " has ended.");
     }
 }
 
-static bool is_prime(uint32_t n)
+static void report_bad_address(const struct process *process)
 {
-    for (uint32_t divisor = 2; divisor <= n / divisor; divisor++)
-        if (n % divisor == 0)
-            return false;
-    return n >= 2;
+    finish_line();
+    set_color(VGA_LIGHT_RED, VGA_BLACK);
+    print(process->name);
+    print(" gave the kernel a bad address: ");
+    print_hex(process->ending.address);
+    print(".\n");
 }
 
-/* Never sleeps, so everything else only runs because the timer steps in. */
-static void primes(void)
+/* Says how a program ended, and frees it. */
+static void report(struct process *process)
 {
-    uint32_t shown_at = timer_ticks();
+    enum process_result result = process->ending.result;
 
-    for (uint32_t n = 2;; n++) {
-        if (!is_prime(n) || timer_ticks() - shown_at < TICKS_PER_SECOND / 10)
-            continue;
+    if (result == PROCESS_CRASHED)
+        report_crash(&process->ending.crash, process->name);
+    if (result == PROCESS_BAD_ADDRESS)
+        report_bad_address(process);
 
-        char text[40];
+    set_color(VGA_LIGHT_GREY, VGA_BLACK);
+    finish_line();
+    if (result == PROCESS_ENDED)
+        report_exit_code(process);
+    else if (result == PROCESS_STOPPED)
+        say("Stopped ", process->name, ".");
+    else
+        say("Stopped ", process->name, ". Everything else keeps running.");
+    process_free(process);
+}
 
-        add_dec(add(text, "primes: "), n);
-        show_status(PRIMES * STATUS_WIDTH, STATUS_WIDTH, text);
-        shown_at = timer_ticks();
+void programs_report(void)
+{
+    for (int place = 0; place < PROCESS_PLACES; place++) {
+        struct process *process = background[place];
+
+        if (process && !process->running) {
+            background[place] = NULL;
+            report(process);
+        }
     }
 }
 
-void programs_list(void)
+/* Starts a program from the disk. If that fails, says why and returns NULL. */
+static struct process *start(const char *name, const char *arguments, int place)
 {
-    for (int i = 0; i < PROGRAM_COUNT; i++) {
-        print_padded(programs[i].name, NAME_WIDTH);
-        print(programs[i].description);
-        print("\n");
+    uint32_t        size;
+    void           *contents = files_load(name, &size);
+    struct process *process  = NULL;
+
+    if (!contents)
+        return NULL;
+
+    enum process_error error = process_start(name, arguments, contents, size,
+                                             place, &process);
+
+    kfree(contents);
+    if (error == PROCESS_INVALID)
+        say("", name, " isn't a program this kernel can run.");
+    else if (error == PROCESS_NO_MEMORY)
+        say("There isn't enough memory to run ", name, ".");
+    return process;
+}
+
+void programs_run(char *arguments)
+{
+    const char *name = take_word(&arguments);
+
+    if (*name == '\0') {
+        print("run needs the name of a program.\n");
+        return;
+    }
+
+    struct process *process = start(name, arguments, PROCESS_FRONT);
+
+    if (process) {
+        process_wait(process);
+        report(process);
     }
 }
 
-/* Returns -1 and says so if there is no such program. */
+/* Returns the place of a program, or -1 if it isn't in the background. */
 static int find(const char *name)
 {
-    for (int i = 0; i < PROGRAM_COUNT; i++)
-        if (strcmp(name, programs[i].name) == 0)
-            return i;
-
-    print("Unknown program: ");
-    print(name);
-    print(". Type start for a list.\n");
+    for (int place = 0; place < PROCESS_PLACES; place++)
+        if (background[place] && strcmp(background[place]->name, name) == 0)
+            return place;
     return -1;
 }
 
-void program_start(const char *name)
+static int find_empty_place(void)
 {
-    int i = find(name);
-
-    if (i < 0)
-        return;
-    if (task_exists(task_ids[i])) {
-        print(name);
-        print(" is already running.\n");
-        return;
-    }
-
-    task_ids[i] = task_create(programs[i].name, programs[i].run);
-    print(task_ids[i] ? "Started " : "Not enough memory to start ");
-    print(name);
-    print(".\n");
+    for (int place = 0; place < PROCESS_PLACES; place++)
+        if (!background[place])
+            return place;
+    return -1;
 }
 
-void program_stop(const char *name)
+void programs_start(char *arguments)
 {
-    int i = find(name);
+    const char *name = take_word(&arguments);
 
-    if (i < 0)
-        return;
-    if (!task_stop(task_ids[i])) {
-        print(name);
-        print(" isn't running.\n");
+    if (*name == '\0') {
+        print("start needs the name of a program.\n");
         return;
     }
 
-    clear_status((size_t)i * STATUS_WIDTH, STATUS_WIDTH);
-    print("Stopped ");
-    print(name);
-    print(".\n");
+    /* One could have ended while we were waiting for this command. */
+    programs_report();
+    if (find(name) >= 0) {
+        say("", name, " is already running.");
+        return;
+    }
+
+    int place = find_empty_place();
+
+    if (place < 0) {
+        print("Only ");
+        print_dec(PROCESS_PLACES);
+        print(" programs fit in the background. Stop one first.\n");
+        return;
+    }
+
+    background[place] = start(name, arguments, place);
+    if (background[place])
+        say("Started ", name, ".");
+}
+
+void programs_stop(char *arguments)
+{
+    const char *name = take_word(&arguments);
+
+    if (*name == '\0') {
+        print("stop needs the name of a program.\n");
+        return;
+    }
+
+    programs_report();
+
+    int place = find(name);
+
+    if (place < 0) {
+        say("", name, " isn't running in the background.");
+        return;
+    }
+
+    struct process *process = background[place];
+
+    process_stop(process);
+    process_wait(process);
+    background[place] = NULL;
+    report(process);
 }

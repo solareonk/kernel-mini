@@ -39,7 +39,9 @@ static uint8_t stack[4096] __attribute__((aligned(16)));
 
 static _Noreturn void on_double_fault(void)
 {
-    report_exception(DOUBLE_FAULT, kernel_tss.eip, 0);
+    struct crash crash = { .vector = DOUBLE_FAULT, .eip = kernel_tss.eip };
+
+    report_crash(&crash, task_name());
     if (is_past_stack(page_fault_address()))
         print("Ran out of stack space. Probably a function that keeps calling "
               "itself.\n");
