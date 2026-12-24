@@ -5,12 +5,13 @@
 
 #include "keyboard.h"
 #include "pages.h"
+#include "power.h"
 #include "string.h"
 #include "timer.h"
 #include "vga.h"
 
 #define LINE_SIZE  128  /* including the 0 at the end */
-#define NAME_WIDTH 8
+#define NAME_WIDTH 10
 
 struct command {
     const char *name;
@@ -23,14 +24,18 @@ static void clear(const char *arguments);
 static void echo(const char *arguments);
 static void mem(const char *arguments);
 static void uptime(const char *arguments);
+static void reboot(const char *arguments);
+static void shutdown(const char *arguments);
 
 /* To add a command, write its function and list it here. */
 static const struct command commands[] = {
-    { "help",   "Show this list",                            help },
-    { "clear",  "Clear the screen",                          clear },
-    { "echo",   "Print the text after it",                   echo },
-    { "mem",    "Show how much RAM is in use",               mem },
-    { "uptime", "Show how long the kernel has been running", uptime },
+    { "help",     "Show this list",                            help },
+    { "clear",    "Clear the screen",                          clear },
+    { "echo",     "Print the text after it",                   echo },
+    { "mem",      "Show how much RAM is in use",               mem },
+    { "uptime",   "Show how long the kernel has been running", uptime },
+    { "reboot",   "Restart the computer",                      reboot },
+    { "shutdown", "Turn the computer off",                     shutdown },
 };
 
 #define COMMAND_COUNT (sizeof(commands) / sizeof(commands[0]))
@@ -102,6 +107,20 @@ static void uptime(const char *arguments)
     print("m ");
     print_dec(seconds % 60);
     print("s.\n");
+}
+
+static void reboot(const char *arguments)
+{
+    (void)arguments;
+
+    power_reboot();
+}
+
+static void shutdown(const char *arguments)
+{
+    (void)arguments;
+
+    power_off();
 }
 
 /* Shows what is typed until Enter is pressed. Extra characters are ignored. */

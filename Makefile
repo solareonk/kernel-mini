@@ -28,7 +28,7 @@ $(BUILD):
 	mkdir -p $@
 
 run: $(KERNEL)
-	$(QEMU) -kernel $(KERNEL) -no-reboot
+	$(QEMU) -kernel $(KERNEL)
 
 clean:
 	rm -rf $(BUILD)

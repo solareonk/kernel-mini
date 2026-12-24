@@ -32,9 +32,12 @@ This opens a QEMU window. Click it and type a command:
 | `echo` | Prints the text you put after it |
 | `mem` | Shows how much RAM is in use |
 | `uptime` | Shows how long the kernel has been running |
+| `reboot` | Restarts the computer |
+| `shutdown` | Turns the computer off |
 
-If QEMU captures your mouse, Ctrl+Option+G gives it back. Close the window to
-stop.
+If QEMU captures your mouse, Ctrl+Option+G gives it back. `shutdown` also closes
+the window. It only works in QEMU for now, so on a real PC the kernel stops and
+tells you it's safe to turn the power off.
 
 Use `make` to build without running, and `make clean` to delete the build files.
 
@@ -94,6 +97,7 @@ The kernel can't continue. Halting the CPU.
 | `src/pic.c` | Sets up hardware interrupts |
 | `src/timer.c` | Counts time, 100 ticks per second |
 | `src/keyboard.c` | PS/2 keyboard driver, US layout |
+| `src/power.c` | Restarts the computer or turns it off |
 | `src/io.h` | Reading and writing I/O ports |
 | `src/string.c` | The few standard C functions the kernel needs |
 | `linker.ld` | Where each part of the kernel goes in memory |
